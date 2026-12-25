@@ -3,8 +3,14 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { attachBaseMapLayers } from '@/lib/mapLayers';
-import type { OrderDoc } from '@/lib/orders';
+import { CheckCircle2, Crosshair } from 'lucide-react';
+import {
+  attachBaseMapLayers,
+  createGlowingPinIcon,
+  drawGlowingRoute,
+  fetchRoadRoute,
+} from '@/lib/mapLayers';
+import { STATUS_LABEL, type OrderDoc } from '@/lib/orders';
 import { PLACE_CATEGORY_META, type MapPlace, type TrackerCourier } from '@/lib/places';
 
 interface Props {
@@ -30,6 +36,7 @@ export function LiveTrackerMap({
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const courierLayerRef = useRef<L.LayerGroup | null>(null);
   const placeLayerRef = useRef<L.LayerGroup | null>(null);
   const onClickRef = useRef(onMapClick);
@@ -43,10 +50,12 @@ export function LiveTrackerMap({
     const map = L.map(containerRef.current, {
       center: NUNUKAN_CENTER,
       zoom: 13,
-      zoomControl: true,
+      zoomControl: false,
     });
-    attachBaseMapLayers(map);
+    attachBaseMapLayers(map, 'Gelap');
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+    routeLayerRef.current = L.layerGroup().addTo(map);
     placeLayerRef.current = L.layerGroup().addTo(map);
     courierLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => {
@@ -62,94 +71,102 @@ export function LiveTrackerMap({
     return () => {
       map.remove();
       mapRef.current = null;
+      routeLayerRef.current = null;
       courierLayerRef.current = null;
       placeLayerRef.current = null;
     };
   }, []);
 
-  // Render kurir & order aktif
+  // Render kurir & order aktif dengan rute jalan menyala + pin hijau/merah pulse
   useEffect(() => {
     const layer = courierLayerRef.current;
-    if (!layer) return;
+    const routeLayer = routeLayerRef.current;
+    if (!layer || !routeLayer) return;
     layer.clearLayers();
+    routeLayer.clearLayers();
 
+    let cancelled = false;
     const orderByCourier = new Map<string, OrderDoc>();
     for (const o of activeOrders) {
       if (o.courierId) orderByCourier.set(o.courierId, o);
     }
 
     for (const o of activeOrders) {
-      if (typeof o.pickupLat === 'number' && typeof o.dropoffLat === 'number') {
-        L.polyline(
-          [
-            [o.pickupLat, o.pickupLng],
-            [o.dropoffLat, o.dropoffLng],
-          ],
-          { color: '#d32f2f', weight: 3, dashArray: '6 6', opacity: 0.75 },
-        ).addTo(layer);
+      if (
+        typeof o.pickupLat === 'number' &&
+        typeof o.dropoffLat === 'number' &&
+        (o.pickupLat !== 0 || o.pickupLng !== 0)
+      ) {
+        const pickupShort = (o.pickupAddress || `Jemput ${o.code}`).slice(0, 22);
+        const dropoffShort = (o.dropoffAddress || `Tujuan ${o.code}`).slice(0, 22);
 
-        L.circleMarker([o.pickupLat, o.pickupLng], {
-          radius: 6,
-          color: '#111111',
-          fillColor: '#ffffff',
-          fillOpacity: 1,
-          weight: 2,
+        L.marker([o.pickupLat, o.pickupLng], {
+          icon: createGlowingPinIcon({ color: '#22c55e', label: pickupShort }),
+          zIndexOffset: 300,
         })
           .bindPopup(`<b>Jemput (${o.code})</b><br/>${o.pickupAddress}`)
           .addTo(layer);
 
-        L.circleMarker([o.dropoffLat, o.dropoffLng], {
-          radius: 6,
-          color: '#d32f2f',
-          fillColor: '#d32f2f',
-          fillOpacity: 1,
-          weight: 2,
+        L.marker([o.dropoffLat, o.dropoffLng], {
+          icon: createGlowingPinIcon({ color: '#ef4444', label: dropoffShort }),
+          zIndexOffset: 300,
         })
           .bindPopup(`<b>Tujuan (${o.code})</b><br/>${o.dropoffAddress}`)
           .addTo(layer);
+
+        void fetchRoadRoute([o.pickupLat, o.pickupLng], [o.dropoffLat, o.dropoffLng]).then(
+          (pts) => {
+            if (!cancelled && routeLayerRef.current) {
+              drawGlowingRoute(routeLayerRef.current, pts);
+            }
+          },
+        );
       }
     }
 
     for (const c of couriers) {
       if (typeof c.lastLat !== 'number' || typeof c.lastLng !== 'number') continue;
       const activeOrder = orderByCourier.get(c.id);
-      const bg = activeOrder ? '#d32f2f' : c.isOnline ? '#16a34a' : '#71717a';
+      const badgeColor = activeOrder ? '#d32f2f' : c.isOnline ? '#16a34a' : '#71717a';
       const emoji = c.vehicleType === 'CAR' ? '🚗' : '🛵';
-
       const hasPhoto =
         typeof c.photoUrl === 'string' &&
         (c.photoUrl.startsWith('http') || c.photoUrl.startsWith('data:image/'));
       const avatarPin = hasPhoto
-        ? `<img src="${c.photoUrl}" style="width:20px;height:20px;border-radius:999px;object-fit:cover;border:1px solid #fff;" />`
-        : `<span>${emoji}</span>`;
+        ? `<img src="${c.photoUrl}" style="width:24px;height:24px;border-radius:999px;object-fit:cover;border:2px solid ${badgeColor};" />`
+        : `<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${badgeColor};color:#fff;font-size:12px;">${emoji}</span>`;
 
       const icon = L.divIcon({
         className: 'gastech-courier-pin',
-        html: `<div style="display:flex;align-items:center;gap:5px;background:${bg};color:#fff;padding:3px 8px 3px 4px;border-radius:999px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.35);white-space:nowrap;border:2px solid #fff;">
+        html: `<div style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.96);color:#111111;padding:3px 10px 3px 4px;border-radius:999px;font-size:11px;font-weight:800;box-shadow:0 4px 16px rgba(0,0,0,0.48);white-space:nowrap;border:2px solid ${badgeColor};">
           ${avatarPin}<span>${c.name}</span>
         </div>`,
-        iconSize: [120, 30],
-        iconAnchor: [60, 15],
+        iconSize: [130, 32],
+        iconAnchor: [65, 16],
       });
 
       const popupHtml = `
-        <div style="font-size:12px;line-height:1.4">
+        <div style="font-size:12px;line-height:1.45">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-            ${hasPhoto ? `<img src="${c.photoUrl}" style="width:34px;height:34px;border-radius:999px;object-fit:cover;border:1px solid #e4e4e7;" />` : ''}
+            ${hasPhoto ? `<img src="${c.photoUrl}" style="width:36px;height:36px;border-radius:999px;object-fit:cover;border:1.5px solid #d32f2f;" />` : ''}
             <div>
-              <div style="font-weight:700">${c.name} (${c.plate || '-'})</div>
-              <div>Status: <b>${activeOrder ? 'Sedang Antar' : c.isOnline ? 'Online' : 'Offline'}</b></div>
+              <div style="font-weight:700;color:#fff">${c.name} (${c.plate || '-'})</div>
+              <div style="color:#a1a1aa">Status: <b style="color:#fff">${activeOrder ? 'Sedang Antar' : c.isOnline ? 'Online' : 'Offline'}</b></div>
             </div>
           </div>
-          ${activeOrder ? `<div>Order: <b>${activeOrder.code}</b> (${activeOrder.status})</div>` : ''}
-          <div style="margin-top:4px">
-            <a href="https://maps.google.com/?q=${c.lastLat},${c.lastLng}" target="_blank" style="color:#d32f2f;font-weight:600">Buka di Google Maps ↗</a>
+          ${activeOrder ? `<div style="color:#fde047">Order: <b>${activeOrder.code}</b> (${STATUS_LABEL[activeOrder.status] ?? activeOrder.status})</div>` : ''}
+          <div style="margin-top:6px">
+            <a href="https://maps.google.com/?q=${c.lastLat},${c.lastLng}" target="_blank" style="color:#f87171;font-weight:700">Buka di Google Maps ↗</a>
           </div>
         </div>
       `;
 
-      L.marker([c.lastLat, c.lastLng], { icon, zIndexOffset: 500 }).bindPopup(popupHtml).addTo(layer);
+      L.marker([c.lastLat, c.lastLng], { icon, zIndexOffset: 600 }).bindPopup(popupHtml).addTo(layer);
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [couriers, activeOrders]);
 
   // Render daftar tempat / toko / tempat makan (POI)
@@ -163,21 +180,21 @@ export function LiveTrackerMap({
       const meta = PLACE_CATEGORY_META[p.category] ?? PLACE_CATEGORY_META.OTHER;
       const icon = L.divIcon({
         className: 'gastech-poi-pin',
-        html: `<div style="display:inline-flex;align-items:center;gap:3px;background:#ffffff;color:#111111;padding:2px 6px;border-radius:8px;font-size:10px;font-weight:600;border:1.5px solid ${meta.color};box-shadow:0 1px 4px rgba(0,0,0,0.22);white-space:nowrap;">
+        html: `<div style="display:inline-flex;align-items:center;gap:3px;background:rgba(18,22,28,0.86);color:#f4f4f5;padding:3px 7px;border-radius:8px;font-size:10px;font-weight:600;border:1px solid ${meta.color};box-shadow:0 2px 8px rgba(0,0,0,0.4);white-space:nowrap;">
           <span>${meta.emoji}</span><span>${p.name}</span>
         </div>`,
-        iconSize: [100, 22],
-        iconAnchor: [50, 11],
+        iconSize: [110, 22],
+        iconAnchor: [55, 11],
       });
 
       const popupHtml = `
         <div style="font-size:12px;line-height:1.4">
-          <div style="font-weight:700">${meta.emoji} ${p.name}</div>
-          <div style="color:#52525b">${meta.label}${p.source === 'custom' ? ' • Custom GasTech' : ' • OpenStreetMap'}</div>
-          ${p.address ? `<div>${p.address}</div>` : ''}
-          <div style="font-family:monospace;font-size:11px;margin-top:2px">${p.lat}, ${p.lng}</div>
+          <div style="font-weight:700;color:#fff">${meta.emoji} ${p.name}</div>
+          <div style="color:#a1a1aa">${meta.label}${p.source === 'custom' ? ' • Custom GasTech' : ' • OpenStreetMap'}</div>
+          ${p.address ? `<div style="color:#e4e4e7">${p.address}</div>` : ''}
+          <div style="font-family:monospace;font-size:11px;margin-top:2px;color:#a1a1aa">${p.lat}, ${p.lng}</div>
           <div style="margin-top:4px">
-            <a href="https://maps.google.com/?q=${p.lat},${p.lng}" target="_blank" style="color:#d32f2f;font-weight:600">Buka di Google Maps ↗</a>
+            <a href="https://maps.google.com/?q=${p.lat},${p.lng}" target="_blank" style="color:#f87171;font-weight:600">Buka di Google Maps ↗</a>
           </div>
         </div>
       `;
@@ -193,12 +210,67 @@ export function LiveTrackerMap({
     });
   }, [focusPoint]);
 
+  function handleRecenter() {
+    if (!mapRef.current) return;
+    const firstGps = couriers.find(
+      (c) => c.isOnline && typeof c.lastLat === 'number' && typeof c.lastLng === 'number',
+    );
+    if (firstGps) {
+      mapRef.current.flyTo([firstGps.lastLat!, firstGps.lastLng!], 14, { duration: 0.7 });
+    } else {
+      mapRef.current.flyTo(NUNUKAN_CENTER, 13, { duration: 0.7 });
+    }
+  }
+
+  const onlineCount = couriers.filter((c) => c.isOnline).length;
+  const arrivedOrder = activeOrders.find((o) => o.status === 'ARRIVED');
+  const primaryOrder = activeOrders[0];
+
   return (
-    <div
-      ref={containerRef}
-      className={`h-[560px] w-full rounded-xl border border-zinc-200 ${
-        pickMode ? 'cursor-crosshair ring-2 ring-[#d32f2f]' : ''
-      }`}
-    />
+    <div className="gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-xl">
+      <div
+        ref={containerRef}
+        className={`h-[560px] w-full ${pickMode ? 'cursor-crosshair ring-2 ring-[#d32f2f]' : ''}`}
+      />
+
+      {/* HUD Kiri Atas — Status Pengiriman Realtime */}
+      <div className="pointer-events-none absolute left-3 top-3 z-[400] max-w-[260px] rounded-xl border border-white/15 bg-zinc-950/75 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-md">
+        <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+          Status Live Tracker
+        </div>
+        <div className="mt-0.5 text-xs font-bold text-white">
+          {primaryOrder
+            ? `${primaryOrder.code} • ${STATUS_LABEL[primaryOrder.status] ?? primaryOrder.status}`
+            : `${onlineCount} Kurir Online • ${activeOrders.length} Order Aktif`}
+        </div>
+      </div>
+
+      {/* Tombol Fokus Ulang di Kanan Bawah (di atas Zoom) */}
+      <button
+        type="button"
+        onClick={handleRecenter}
+        title="Fokus ke Kurir / Nunukan"
+        className="absolute bottom-[92px] right-[10px] z-[400] flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-zinc-950/85 text-white shadow-lg backdrop-blur-md hover:bg-zinc-800"
+      >
+        <Crosshair className="h-4 w-4" />
+      </button>
+
+      {/* Kartu Glassmorphism Bawah bila ada kurir sudah sampai tujuan */}
+      {arrivedOrder && (
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-[400] w-[92%] max-w-md -translate-x-1/2 rounded-2xl border border-white/15 bg-zinc-950/80 px-4 py-3.5 text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-500 text-white shadow-md shadow-green-500/30">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="text-sm font-extrabold">Kurir Sudah Sampai!</div>
+              <div className="text-xs text-zinc-300">
+                {arrivedOrder.courierName || 'Kurir GasTech'} tiba di tujuan ({arrivedOrder.code}).
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

@@ -206,8 +206,8 @@ function TrackContent() {
               </div>
             </div>
 
-            {/* Peta mini posisi kurir realtime */}
-            {hasGps && data.status !== 'COMPLETED' && data.status !== 'CANCELLED' && (
+            {/* Peta sinematik posisi kurir realtime */}
+            {hasGps && data.status !== 'CANCELLED' && (
               <div className="mb-4">
                 <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-[#d32f2f]">
                   <MapPin className="h-3.5 w-3.5" /> Posisi Kurir Realtime
@@ -216,6 +216,9 @@ function TrackContent() {
                   lat={data.courierLat!}
                   lng={data.courierLng!}
                   courierName={data.courierName}
+                  courierPlate={data.courierPlate}
+                  courierPhotoUrl={data.courierPhotoUrl}
+                  status={data.status}
                 />
               </div>
             )}
