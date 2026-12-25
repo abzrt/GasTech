@@ -54,12 +54,6 @@ export default function LandingPage() {
             </span>
           </button>
           <div className="flex items-center gap-3">
-            <Link
-              href="/track"
-              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-            >
-              Lacak Pesanan
-            </Link>
             {showAdminLogin && (
               <Link
                 href="/login"
