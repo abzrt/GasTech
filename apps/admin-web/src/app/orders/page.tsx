@@ -276,16 +276,18 @@ export default function OrdersPage() {
     }
   }
 
-  async function onSimulateOrder(mode: 'RIDE' | 'SHOP') {
+  async function onSimulateOrder(mode: 'RIDE' | 'SHOP' | 'WA_LEAD') {
     const activeArea = areas.find((a) => a.active);
     if (!activeArea) {
       setActionMsg('Belum ada wilayah aktif. Isi data awal wilayah dulu di Dashboard/Wilayah.');
       return;
     }
-    const targetCourier =
-      couriers.find((c) => c.status === 'ACTIVE' && c.isOnline) ??
-      couriers.find((c) => c.status === 'ACTIVE');
-    if (!targetCourier) {
+    const isWaLead = mode === 'WA_LEAD';
+    const targetCourier = isWaLead
+      ? null
+      : (couriers.find((c) => c.status === 'ACTIVE' && c.isOnline) ??
+        couriers.find((c) => c.status === 'ACTIVE'));
+    if (!isWaLead && !targetCourier) {
       setActionMsg('Belum ada akun kurir aktif. Tambahkan kurir dulu di menu Kurir.');
       return;
     }
@@ -294,7 +296,7 @@ export default function OrdersPage() {
     try {
       const db = getFirebaseDb();
       const isShop = mode === 'SHOP';
-      const fare = targetCourier.vehicleType === 'CAR' ? 25000 : settings.tariffMotorCity;
+      const fare = targetCourier?.vehicleType === 'CAR' ? 25000 : settings.tariffMotorCity;
       const simItems: ShoppingItem[] = isShop
         ? [
             { name: 'Nasi Goreng Spesial', qty: 2, estPrice: 20000 },
@@ -313,28 +315,34 @@ export default function OrdersPage() {
 
       await addDoc(collection(db, 'orders'), {
         code,
-        serviceType: mode,
-        vehicleType: targetCourier.vehicleType,
-        status: 'ACCEPTED',
-        pickupAddress: isShop ? 'Warung Makan Nunukan (Simulasi Jastip)' : 'Alun-Alun Nunukan (Simulasi)',
+        serviceType: isShop ? 'SHOP' : 'RIDE',
+        vehicleType: targetCourier?.vehicleType ?? 'MOTOR',
+        status: isWaLead ? 'SEARCHING' : 'ACCEPTED',
+        pickupAddress: isWaLead
+          ? 'Sesuai chat WA pelanggan'
+          : isShop
+            ? 'Warung Makan Nunukan (Simulasi Jastip)'
+            : 'Alun-Alun Nunukan (Simulasi)',
         pickupLat: 4.135,
         pickupLng: 117.665,
-        dropoffAddress: 'Pelabuhan Tunon Taka (Simulasi)',
+        dropoffAddress: isWaLead ? 'Sesuai chat WA pelanggan' : 'Pelabuhan Tunon Taka (Simulasi)',
         dropoffLat: 4.142,
         dropoffLng: 117.672,
         distanceKm: 1.1,
-        zoneClass: targetCourier.vehicleType === 'CAR' ? 'CUSTOM' : 'CITY',
+        zoneClass: targetCourier?.vehicleType === 'CAR' ? 'CUSTOM' : 'CITY',
         fare,
         shoppingTotal,
         commission,
         courierNet: fare - commission,
-        note: isShop
-          ? 'Simulasi Jastip / Titip Beli (jangan pedas, minta struk)'
-          : 'Order simulasi pengujian APK Kurir',
+        note: isWaLead
+          ? 'Halo admin GasTech, saya mau pesan kurir custom. Mohon dibantu ya!'
+          : isShop
+            ? 'Simulasi Jastip / Titip Beli (jangan pedas, minta struk)'
+            : 'Order simulasi pengujian APK Kurir',
         customerWa: '6281234567890',
-        customerName: 'Budi (Simulasi)',
-        courierId: targetCourier.id,
-        courierName: targetCourier.name,
+        customerName: 'Budi (Simulasi WA)',
+        courierId: targetCourier?.id ?? null,
+        courierName: targetCourier?.name ?? null,
         areaId: activeArea.id,
         areaName: activeArea.name,
         payment: {
@@ -357,7 +365,9 @@ export default function OrdersPage() {
       });
 
       setActionMsg(
-        `Order simulasi ${isShop ? 'Jastip' : 'Ojek'} ${code} berhasil dikirim ke kurir ${targetCourier.name}!`,
+        isWaLead
+          ? `Simulasi Chat WA ${code} masuk ke daftar Orderan Masuk semua kurir ONLINE!`
+          : `Order simulasi ${isShop ? 'Jastip' : 'Ojek'} ${code} berhasil dikirim ke kurir ${targetCourier!.name}!`,
       );
     } catch (err) {
       setActionMsg(err instanceof Error ? err.message : 'Gagal membuat simulasi order');
@@ -433,10 +443,18 @@ export default function OrdersPage() {
           <button
             type="button"
             disabled={simulating}
+            onClick={() => void onSimulateOrder('WA_LEAD')}
+            className="rounded-lg border border-green-600 bg-white px-3.5 py-2.5 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60"
+          >
+            {simulating ? 'Mengirim...' : 'Simulasi Chat WA Masuk'}
+          </button>
+          <button
+            type="button"
+            disabled={simulating}
             onClick={() => void onSimulateOrder('RIDE')}
             className="rounded-lg border border-[#111111] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111111] hover:bg-zinc-100 disabled:opacity-60"
           >
-            {simulating ? 'Mengirim...' : 'Simulasi Ojek'}
+            Simulasi Ojek
           </button>
           <button
             type="button"
@@ -444,7 +462,7 @@ export default function OrdersPage() {
             onClick={() => void onSimulateOrder('SHOP')}
             className="rounded-lg border border-[#d32f2f] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#d32f2f] hover:bg-red-50 disabled:opacity-60"
           >
-            {simulating ? 'Mengirim...' : 'Simulasi Jastip'}
+            Simulasi Jastip
           </button>
           <button
             onClick={() => setShowForm((v) => !v)}

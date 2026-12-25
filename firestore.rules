@@ -63,12 +63,18 @@ service cloud.firestore {
     // Fields:
     //   - code: string (required, 1..64 chars, immutable)
     //   - status: string (required, 1..40 chars)
+    //   - serviceType: string | null (optional, 1..40 chars)
+    //   - pickupAddress: string | null (optional, 0..500 chars)
+    //   - dropoffAddress: string | null (optional, 0..500 chars)
     //   - courierId: string | null (optional, 1..128 chars)
+    //   - courierName: string | null (optional, 1..120 chars)
     //   - areaId: string | null (optional, 1..128 chars)
     //   - customerWa: string | null (optional, 1..30 chars)
     //   - fare: number | null (optional, 0..100_000_000)
     //   - commission: number | null (optional, 0..100_000_000)
+    //   - courierNet: number | null (optional, 0..100_000_000)
     //   - shoppingTotal: number | null (optional, 0..100_000_000)
+    //   - note: string | null (optional, 0..1000 chars)
     //   - payment: map | string | null (optional)
     //   - photos: list | map | null (optional, <= 20 entries)
     //   - items: list | null (optional, <= 100 entries)
@@ -265,10 +271,16 @@ service cloud.firestore {
         isValidNullableTimestamp(data, 'updatedAt') &&
         isValidNullableTimestamp(data, 'completedAt') &&
         isValidNullableString(data, 'courierId', 1, 128) &&
+        isValidNullableString(data, 'courierName', 1, 120) &&
         isValidNullableString(data, 'areaId', 1, 128) &&
         isValidNullableString(data, 'customerWa', 1, 30) &&
+        isValidNullableString(data, 'serviceType', 1, 40) &&
+        isValidNullableString(data, 'pickupAddress', 0, 500) &&
+        isValidNullableString(data, 'dropoffAddress', 0, 500) &&
+        isValidNullableString(data, 'note', 0, 1000) &&
         isValidNullableNumber(data, 'fare', 0, 100000000) &&
         isValidNullableNumber(data, 'commission', 0, 100000000) &&
+        isValidNullableNumber(data, 'courierNet', 0, 100000000) &&
         isValidNullableNumber(data, 'shoppingTotal', 0, 100000000) &&
         (!('photos' in data) || data.photos == null ||
           (data.photos is list && data.photos.size() <= 20) ||
@@ -387,19 +399,39 @@ service cloud.firestore {
     }
 
     // 6. Orders: active admins read/update; operators create/delete;
-    //    assigned active couriers read and update only execution/fulfillment fields.
+    //    online active couriers read unassigned SEARCHING orders and claim them;
+    //    assigned active couriers read and update execution/custom WA order fields until completed/cancelled.
     match /orders/{orderId} {
       allow read: if isAdmin() ||
-        (isAuthenticated() && resource.data.courierId == request.auth.uid);
+        (isAuthenticated() && resource.data.courierId == request.auth.uid) ||
+        (isActiveCourier() &&
+          get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.isOnline == true &&
+          resource.data.status == 'SEARCHING' &&
+          resource.data.courierId == null);
       allow create: if isOperator() && isValidOrder(request.resource.data);
       allow update: if isValidOrder(request.resource.data) &&
         areImmutableFieldsUnchanged(['createdAt', 'code']) &&
         (
           isAdmin() ||
+          // Case A: Claiming an unassigned SEARCHING order
+          (isActiveCourier() &&
+            resource.data.status == 'SEARCHING' &&
+            resource.data.courierId == null &&
+            request.resource.data.courierId == request.auth.uid &&
+            request.resource.data.status == 'ACCEPTED' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'courierId', 'courierName', 'status', 'updatedAt'
+            ])) ||
+          // Case B: Executing & completing an assigned order (including Custom WA Order details)
           (isActiveCourier() &&
             resource.data.courierId == request.auth.uid &&
+            resource.data.status != 'COMPLETED' &&
+            resource.data.status != 'CANCELLED' &&
+            areImmutableFieldsUnchanged(['createdAt', 'code', 'courierId', 'customerWa']) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status', 'payment', 'photos', 'items', 'shoppingTotal', 'updatedAt', 'completedAt'
+              'status', 'serviceType', 'pickupAddress', 'dropoffAddress',
+              'fare', 'commission', 'courierNet', 'shoppingTotal',
+              'note', 'payment', 'photos', 'items', 'updatedAt', 'completedAt'
             ]))
         );
       allow delete: if isOperator();

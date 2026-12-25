@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'theme.dart';
 import 'updater.dart';
 
@@ -24,16 +25,43 @@ String phoneToEmail(String raw) {
   return '$p@kurir.gastech.my.id';
 }
 
+String normalizeWa(String raw) {
+  var p = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (p.startsWith('0')) {
+    p = '62${p.substring(1)}';
+  } else if (p.startsWith('8')) {
+    p = '62$p';
+  }
+  return p;
+}
+
+Future<void> openCustomerWa(String waNumber, String orderCode, String courierName) async {
+  final phone = normalizeWa(waNumber);
+  if (phone.isEmpty) return;
+  final text = Uri.encodeComponent(
+    'Halo Kak, saya $courierName kurir GasTech untuk pesanan $orderCode. '
+    'Boleh info detail lokasi jemput, tujuan, atau pesanannya ya Kak?',
+  );
+  final uri = Uri.parse('https://wa.me/$phone?text=$text');
+  await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
 const _statusFlow = ['ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED'];
 const _statusLabel = {
   'WAITING_PAYMENT': 'Menunggu Bayar Awal',
-  'SEARCHING': 'Menunggu',
+  'SEARCHING': 'Orderan Masuk',
   'ACCEPTED': 'Menuju Jemput',
   'AT_PICKUP': 'Tiba di Jemput',
   'ON_TRIP': 'Dalam Perjalanan',
   'ARRIVED': 'Sampai Tujuan',
   'COMPLETED': 'Selesai',
   'CANCELLED': 'Dibatalkan',
+};
+
+const _serviceLabel = {
+  'RIDE': 'Ojek / Antar',
+  'SEND': 'Kirim Barang',
+  'SHOP': 'Jastip / Titip Beli',
 };
 
 const _nextActionLabel = {
@@ -284,9 +312,12 @@ class _HomeScreenState extends State<HomeScreen> {
             _stopGpsStream();
           }
 
-          return _tabIndex == 0
-              ? _OrdersTab(uid: widget.uid, profile: data, docRef: docRef)
-              : _WalletTab(uid: widget.uid, profile: data);
+          if (_tabIndex == 0) {
+            return _OrdersTab(uid: widget.uid, profile: data, docRef: docRef);
+          } else if (_tabIndex == 1) {
+            return _OrderListTab(uid: widget.uid, courierName: (data['name'] ?? 'Kurir').toString());
+          }
+          return _WalletTab(uid: widget.uid, profile: data);
         },
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -295,6 +326,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: (i) => setState(() => _tabIndex = i),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
+          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
           BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
         ],
       ),
@@ -308,17 +340,51 @@ class _OrdersTab extends StatelessWidget {
   final Map<String, dynamic> profile;
   final DocumentReference<Map<String, dynamic>> docRef;
 
+  Future<void> _claimOrder(BuildContext context, String orderId) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        final ref = FirebaseFirestore.instance.collection('orders').doc(orderId);
+        final snap = await tx.get(ref);
+        if (!snap.exists) throw Exception('Order tidak ditemukan');
+        final d = snap.data()!;
+        if (d['status'] != 'SEARCHING' || d['courierId'] != null) {
+          throw Exception('Order sudah diambil kurir lain');
+        }
+        tx.update(ref, {
+          'courierId': uid,
+          'courierName': profile['name'] ?? 'Kurir',
+          'status': 'ACCEPTED',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Order diterima! Silakan hubungi pelanggan lewat tombol WA.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isOnline = profile['isOnline'] == true;
     final active = profile['status'] == 'ACTIVE';
     final balance = profile['balance'] ?? 0;
+    final courierName = (profile['name'] ?? 'Kurir').toString();
 
-    final ordersQuery = FirebaseFirestore.instance
+    final myOrdersQuery = FirebaseFirestore.instance
         .collection('orders')
         .where('courierId', isEqualTo: uid)
         .orderBy('createdAt', descending: true)
         .limit(10);
+
+    final incomingQuery = FirebaseFirestore.instance
+        .collection('orders')
+        .where('status', isEqualTo: 'SEARCHING')
+        .where('courierId', isNull: true);
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -334,7 +400,7 @@ class _OrdersTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        profile['name'] ?? '-',
+                        courierName,
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 4),
@@ -389,10 +455,10 @@ class _OrdersTab extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    isOnline ? 'ONLINE' : 'OFFLINE',
+                    isOnline ? 'ONLINE • GPS AKTIF' : 'OFFLINE',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
+                      fontSize: 11,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -401,11 +467,98 @@ class _OrdersTab extends StatelessWidget {
             ),
           ),
         ),
+
+        // Bagian Orderan Masuk (SEARCHING) saat kurir ONLINE
+        if (isOnline && active) ...[
+          const SizedBox(height: 16),
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: incomingQuery.snapshots(),
+            builder: (context, snap) {
+              final incoming = snap.data?.docs ?? [];
+              if (incoming.isEmpty) return const SizedBox.shrink();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.notifications_active, color: GasTechColors.red, size: 20),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Orderan Masuk (${incoming.length})',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: GasTechColors.red,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ...incoming.map((doc) {
+                    final o = doc.data();
+                    return Card(
+                      color: const Color(0xFFFFF5F5),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: GasTechColors.red, width: 1.5),
+                      ),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? o['serviceType']}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  'Rp${o['fare'] ?? 0}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: GasTechColors.red,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
+                            if ((o['note'] ?? '').toString().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Pesan WA: ${o['note']}',
+                                style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic),
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            Text('Jemput: ${o['pickupAddress'] ?? '-'}',
+                                style: const TextStyle(fontSize: 12)),
+                            Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
+                                style: const TextStyle(fontSize: 12)),
+                            const SizedBox(height: 10),
+                            ElevatedButton(
+                              onPressed: () => _claimOrder(context, doc.id),
+                              child: const Text('TERIMA ORDER & HUBUNGI WA'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              );
+            },
+          ),
+        ],
+
         const SizedBox(height: 16),
-        const Text('Order Ditugaskan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const Text('Order Aktif Saya', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: ordersQuery.snapshots(),
+          stream: myOrdersQuery.snapshots(),
           builder: (context, orderSnap) {
             if (orderSnap.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
@@ -422,7 +575,7 @@ class _OrdersTab extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.all(20),
                   child: Text(
-                    'Belum ada order aktif. Pastikan status ONLINE agar admin bisa mengirim order.',
+                    'Belum ada order aktif. Nyalakan status ONLINE untuk menerima orderan masuk otomatis.',
                     style: TextStyle(color: Colors.black54),
                   ),
                 ),
@@ -431,12 +584,161 @@ class _OrdersTab extends StatelessWidget {
 
             return Column(
               children: activeDocs
-                  .map((doc) => ActiveOrderCard(orderId: doc.id, order: doc.data(), uid: uid))
+                  .map((doc) => ActiveOrderCard(
+                        orderId: doc.id,
+                        order: doc.data(),
+                        uid: uid,
+                        courierName: courierName,
+                      ))
                   .toList(),
             );
           },
         ),
       ],
+    );
+  }
+}
+
+class _OrderListTab extends StatefulWidget {
+  const _OrderListTab({required this.uid, required this.courierName});
+  final String uid;
+  final String courierName;
+
+  @override
+  State<_OrderListTab> createState() => _OrderListTabState();
+}
+
+class _OrderListTabState extends State<_OrderListTab> {
+  String _filter = 'ALL'; // ALL | ACTIVE | COMPLETED
+
+  @override
+  Widget build(BuildContext context) {
+    final query = FirebaseFirestore.instance
+        .collection('orders')
+        .where('courierId', isEqualTo: widget.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(50);
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              _chip('ALL', 'Semua'),
+              const SizedBox(width: 8),
+              _chip('ACTIVE', 'Aktif'),
+              const SizedBox(width: 8),
+              _chip('COMPLETED', 'Selesai'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: query.snapshots(),
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final all = snap.data?.docs ?? [];
+              final docs = all.where((d) {
+                final st = d.data()['status'];
+                if (_filter == 'COMPLETED') return st == 'COMPLETED';
+                if (_filter == 'ACTIVE') return st != 'COMPLETED' && st != 'CANCELLED';
+                return true;
+              }).toList();
+
+              if (docs.isEmpty) {
+                return const Center(
+                  child: Text('Belum ada daftar orderan.', style: TextStyle(color: Colors.black54)),
+                );
+              }
+
+              return ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: docs.length,
+                itemBuilder: (context, i) {
+                  final o = docs[i].data();
+                  final st = (o['status'] ?? '-') as String;
+                  final payment = Map<String, dynamic>.from(o['payment'] ?? {});
+                  final amount = payment['amount'] ?? o['fare'] ?? 0;
+                  final isPaid = payment['status'] == 'PAID';
+
+                  return Card(
+                    color: GasTechColors.white,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? ''}',
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                _statusLabel[st] ?? st,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: st == 'COMPLETED'
+                                      ? Colors.green.shade700
+                                      : GasTechColors.red,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})',
+                              style: const TextStyle(fontSize: 13)),
+                          Text('Jemput: ${o['pickupAddress'] ?? '-'}',
+                              style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                          Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
+                              style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Rp$amount (${isPaid ? 'LUNAS ${payment['method'] ?? ''}' : 'Belum Bayar'})',
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              if ((o['customerWa'] ?? '').toString().isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: () => openCustomerWa(
+                                    o['customerWa'].toString(),
+                                    (o['code'] ?? '').toString(),
+                                    widget.courierName,
+                                  ),
+                                  icon: const Icon(Icons.chat, size: 16, color: Colors.green),
+                                  label: const Text('WA', style: TextStyle(color: Colors.green)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _chip(String key, String label) {
+    final selected = _filter == key;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: GasTechColors.black,
+      labelStyle: TextStyle(color: selected ? Colors.white : Colors.black87, fontSize: 12),
+      onSelected: (_) => setState(() => _filter = key),
     );
   }
 }
@@ -673,11 +975,13 @@ class ActiveOrderCard extends StatefulWidget {
     required this.orderId,
     required this.order,
     required this.uid,
+    required this.courierName,
   });
 
   final String orderId;
   final Map<String, dynamic> order;
   final String uid;
+  final String courierName;
 
   @override
   State<ActiveOrderCard> createState() => _ActiveOrderCardState();
@@ -686,6 +990,68 @@ class ActiveOrderCard extends StatefulWidget {
 class _ActiveOrderCardState extends State<ActiveOrderCard> {
   String _selectedMethod = 'CASH';
   bool _busy = false;
+  bool _editingCustom = false;
+
+  late String _serviceType;
+  late TextEditingController _pickupCtrl;
+  late TextEditingController _dropoffCtrl;
+  late TextEditingController _fareCtrl;
+  late TextEditingController _shoppingCtrl;
+  late TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final o = widget.order;
+    _serviceType = (o['serviceType'] ?? 'RIDE').toString();
+    _pickupCtrl = TextEditingController(text: (o['pickupAddress'] ?? '').toString());
+    _dropoffCtrl = TextEditingController(text: (o['dropoffAddress'] ?? '').toString());
+    _fareCtrl = TextEditingController(text: '${o['fare'] ?? 10000}');
+    _shoppingCtrl = TextEditingController(text: '${o['shoppingTotal'] ?? 0}');
+    _noteCtrl = TextEditingController(text: (o['note'] ?? '').toString());
+  }
+
+  @override
+  void dispose() {
+    _pickupCtrl.dispose();
+    _dropoffCtrl.dispose();
+    _fareCtrl.dispose();
+    _shoppingCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveCustomDetails() async {
+    setState(() => _busy = true);
+    try {
+      final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
+      final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
+      final commission = (fare * 0.02).round();
+      final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
+      payment['amount'] = fare + shopping;
+
+      await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update({
+        'serviceType': _serviceType,
+        'pickupAddress': _pickupCtrl.text.trim().isEmpty ? '-' : _pickupCtrl.text.trim(),
+        'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),
+        'fare': fare,
+        'shoppingTotal': shopping,
+        'commission': commission,
+        'courierNet': fare - commission,
+        'note': _noteCtrl.text.trim(),
+        'payment': payment,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted) {
+        setState(() => _editingCustom = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Detail custom order tersimpan & terkirim ke admin.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _advanceStatus(String nextStatus) async {
     setState(() => _busy = true);
@@ -702,7 +1068,12 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   Future<void> _markPaidAndComplete() async {
     setState(() => _busy = true);
     try {
+      final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
+      final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
+      final commission = (fare * 0.02).round();
+
       final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
+      payment['amount'] = fare + shopping;
       final alreadyPaid = payment['status'] == 'PAID';
 
       if (!alreadyPaid) {
@@ -713,6 +1084,14 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
       }
 
       await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update({
+        'serviceType': _serviceType,
+        'pickupAddress': _pickupCtrl.text.trim().isEmpty ? '-' : _pickupCtrl.text.trim(),
+        'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),
+        'fare': fare,
+        'shoppingTotal': shopping,
+        'commission': commission,
+        'courierNet': fare - commission,
+        'note': _noteCtrl.text.trim(),
         'status': 'COMPLETED',
         'payment': payment,
         'completedAt': FieldValue.serverTimestamp(),
@@ -761,11 +1140,138 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
             ),
             const SizedBox(height: 6),
             Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
+
+            // Tombol WA Pelanggan 1-klik + Edit Custom Order
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.green.shade700,
+                      side: BorderSide(color: Colors.green.shade700),
+                    ),
+                    onPressed: () => openCustomerWa(
+                      (o['customerWa'] ?? '').toString(),
+                      (o['code'] ?? '').toString(),
+                      widget.courierName,
+                    ),
+                    icon: const Icon(Icons.chat, size: 18),
+                    label: const Text('Chat WA Pelanggan'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: () => setState(() => _editingCustom = !_editingCustom),
+                  child: Text(_editingCustom ? 'Tutup Edit' : 'Custom Order'),
+                ),
+              ],
+            ),
+
+            if (_editingCustom) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: GasTechColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Detail Custom Order (sinkron ke Admin)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      value: _serviceType,
+                      decoration: const InputDecoration(
+                        labelText: 'Layanan',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'RIDE', child: Text('Ojek / Antar Orang')),
+                        DropdownMenuItem(value: 'SEND', child: Text('Kirim Barang')),
+                        DropdownMenuItem(value: 'SHOP', child: Text('Jastip / Titip Beli')),
+                      ],
+                      onChanged: (v) => setState(() => _serviceType = v ?? 'RIDE'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _pickupCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat Jemput',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _dropoffCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat Tujuan',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _fareCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Ongkos (Rp)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _shoppingCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Belanja Jastip (Rp)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan Order',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton(
+                      onPressed: _busy ? null : _saveCustomDetails,
+                      child: const Text('Simpan Detail Custom Order'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 8),
             Text('Jemput: ${o['pickupAddress'] ?? '-'}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
+            if ((o['note'] ?? '').toString().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Catatan: ${o['note']}',
+                    style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              ),
             if (items.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
