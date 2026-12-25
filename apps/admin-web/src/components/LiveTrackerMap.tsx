@@ -387,7 +387,11 @@ export function LiveTrackerMap({
     : null;
 
   return (
-    <div className="gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-xl">
+    <div
+      className={`gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-xl ${
+        mode === '3D Gelap' ? 'gastech-invert-canvas' : ''
+      }`}
+    >
       <div
         ref={containerRef}
         className={`h-[560px] w-full ${pickMode ? 'cursor-crosshair ring-2 ring-[#d32f2f]' : ''}`}

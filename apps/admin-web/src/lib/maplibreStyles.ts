@@ -125,7 +125,7 @@ export function getMapLibreStyle(mode: MapLibreMode): string | StyleSpecificatio
       return HYBRID_STYLE;
     case '3D Gelap':
     default:
-      return DARK_STYLE;
+      return LIGHT_STYLE;
   }
 }
 

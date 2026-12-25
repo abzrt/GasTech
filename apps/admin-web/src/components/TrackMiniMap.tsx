@@ -200,7 +200,11 @@ export function TrackMiniMap({
   const headline = CUSTOMER_STATUS_HEADLINE[status] ?? 'Kurir Dalam Perjalanan';
 
   return (
-    <div className="gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-2xl">
+    <div
+      className={`gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-2xl ${
+        mode === '3D Gelap' ? 'gastech-invert-canvas' : ''
+      }`}
+    >
       <div ref={containerRef} className="h-[390px] w-full" />
 
       {/* HUD Kiri Atas */}
