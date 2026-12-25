@@ -84,7 +84,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Ambil pengaturan tarif & wilayah default
     const settingsSnap = await db.collection('settings').doc('app').get();
     const fare = Number(settingsSnap.data()?.tariffMotorCity ?? 10000);
-    const commPct = Number(settingsSnap.data()?.commissionPercent ?? 2);
+    const commPct = Number(settingsSnap.data()?.commissionPercent ?? 10);
     const commission = Math.round((fare * commPct) / 100);
 
     const areasSnap = await db.collection('serviceAreas').where('active', '==', true).limit(1).get();

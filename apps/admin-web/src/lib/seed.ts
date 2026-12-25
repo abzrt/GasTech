@@ -16,7 +16,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   tariffMotorCity: 10000,
   tariffMotorOutside: 15000,
-  commissionPercent: 2,
+  commissionPercent: 10,
   courierMinBalance: -20000,
   withdrawalMin: 10000,
   qrisImageUrl: '',

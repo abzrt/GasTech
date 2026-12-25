@@ -36,8 +36,8 @@ export interface LedgerDoc {
 }
 
 export const LEDGER_TYPE_LABEL: Record<string, string> = {
-  ORDER_EARNING: 'Pendapatan QRIS (98%)',
-  COMMISSION: 'Komisi Cash (-2%)',
+  ORDER_EARNING: 'Pendapatan QRIS',
+  COMMISSION: 'Komisi Cash',
   SHOPPING_REIMBURSE: 'Ganti Belanja',
   WITHDRAWAL: 'Tarik Saldo',
   DEPOSIT: 'Setoran Kurir',

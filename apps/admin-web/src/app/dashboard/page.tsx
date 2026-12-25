@@ -190,7 +190,7 @@ export default function DashboardPage() {
           href="/payments"
           icon={<Wallet className="h-5 w-5 text-[#d32f2f]" />}
           title="Pembayaran Realtime"
-          desc="Pantau tombol Sudah Bayar dari kurir dan catat saldo ledger 2%."
+          desc="Pantau tombol Sudah Bayar dari kurir dan catat saldo ledger."
         />
         <QuickCard
           href="/couriers"

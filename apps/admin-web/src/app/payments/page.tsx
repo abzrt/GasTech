@@ -83,7 +83,7 @@ export default function PaymentsPage() {
           <h1 className="text-2xl font-bold text-[#111111]">Pembayaran Realtime</h1>
           <p className="text-sm text-zinc-500">
             Pantau konfirmasi &ldquo;Sudah Bayar&rdquo; dari kurir (QRIS/Cash), verifikasi QRIS awal,
-            dan catat saldo kurir (komisi 2%).
+            dan catat saldo kurir (komisi 10%).
           </p>
         </div>
         <button
@@ -124,7 +124,7 @@ export default function PaymentsPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard label="Total Lunas QRIS" value={rupiah(totalQris)} />
         <SummaryCard label="Total Lunas Cash" value={rupiah(totalCash)} />
-        <SummaryCard label="Total Komisi (2%)" value={rupiah(totalCommission)} accent />
+        <SummaryCard label="Total Komisi (10%)" value={rupiah(totalCommission)} accent />
         <SummaryCard label="Bermasalah" value={`${flaggedCount} order`} />
       </div>
 

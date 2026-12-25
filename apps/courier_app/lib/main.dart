@@ -1002,7 +1002,7 @@ class _WalletTabState extends State<_WalletTab> {
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
-                      'Saldo minus (komisi 2% dari order Cash). Silakan setor ke admin.',
+                      'Saldo minus (komisi 10% dari order Cash). Silakan setor ke admin.',
                       style: TextStyle(color: Colors.amberAccent, fontSize: 12),
                     ),
                   ),
@@ -1219,7 +1219,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
     try {
       final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
       final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
-      final commission = (fare * 0.02).round();
+      final commission = (fare * 0.10).round();
       final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
       payment['amount'] = fare + shopping;
 
@@ -1270,7 +1270,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
     try {
       final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
       final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
-      final commission = (fare * 0.02).round();
+      final commission = (fare * 0.10).round();
 
       final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
       payment['amount'] = fare + shopping;

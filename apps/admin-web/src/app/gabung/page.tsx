@@ -79,7 +79,7 @@ export default function GabungPage() {
             Daftar Mitra Kurir Gas<span className="text-[#d32f2f]">Tech</span>
           </h1>
           <p className="mt-1 text-xs text-zinc-400">
-            Komisi ringan 2% • Pencairan saldo fleksibel • Kabupaten Nunukan
+            Komisi ringan 10% • Pencairan saldo fleksibel • Kabupaten Nunukan
           </p>
         </div>
 

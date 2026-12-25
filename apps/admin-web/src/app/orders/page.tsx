@@ -995,7 +995,7 @@ export default function OrdersPage() {
                     onClick={() => void onSettle(o)}
                     className="inline-flex items-center gap-1 rounded-lg bg-[#d32f2f] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#b71c1c]"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Catat Saldo Kurir (2%)
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Catat Saldo Kurir ({settings.commissionPercent}%)
                   </button>
                 )}
 

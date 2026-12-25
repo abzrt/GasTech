@@ -233,12 +233,12 @@ export async function settleOrderToCourier(orderId: string): Promise<void> {
       type = 'ORDER_EARNING';
       note =
         shopping > 0
-          ? `Order ${order.code} (QRIS): 98% ongkos + ganti belanja ${rupiah(shopping)}`
-          : `Order ${order.code} (QRIS): 98% ongkos`;
+          ? `Order ${order.code} (QRIS): bersih ongkos + ganti belanja ${rupiah(shopping)}`
+          : `Order ${order.code} (QRIS): bersih ongkos`;
     } else {
       delta = -commission;
       type = 'COMMISSION';
-      note = `Order ${order.code} (Cash): potongan komisi 2%`;
+      note = `Order ${order.code} (Cash): potongan komisi ${rupiah(commission)}`;
     }
 
     const balanceAfter = currentBalance + delta;
