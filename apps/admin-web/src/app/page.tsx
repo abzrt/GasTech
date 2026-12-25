@@ -185,18 +185,11 @@ export default function LandingPage() {
       {/* Tarif & Pembayaran */}
       <section className="mx-auto max-w-5xl px-4 py-12">
         <h2 className="mb-6 text-center text-xl font-bold">Tarif Jelas &amp; Pembayaran Mudah</h2>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="mx-auto grid max-w-3xl gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
-            <div className="text-xs font-semibold uppercase text-zinc-400">
-              Motor Dalam Kota Nunukan
-            </div>
-            <div className="mt-2 text-3xl font-extrabold text-[#d32f2f]">Rp10.000</div>
+            <div className="text-xs font-semibold uppercase text-zinc-400">Tarif Motor</div>
+            <div className="mt-2 text-3xl font-extrabold text-[#d32f2f]">Mulai dari 10 Ribuan</div>
             <p className="mt-1 text-xs text-zinc-400">Ojek • Kirim Barang • Jastip</p>
-          </div>
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
-            <div className="text-xs font-semibold uppercase text-zinc-400">Motor Luar Kota</div>
-            <div className="mt-2 text-3xl font-extrabold text-white">Rp15.000</div>
-            <p className="mt-1 text-xs text-zinc-400">Flat &amp; transparan dalam wilayah</p>
           </div>
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
             <div className="text-xs font-semibold uppercase text-zinc-400">
