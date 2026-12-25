@@ -543,7 +543,7 @@ export default function OrdersPage() {
               }}
               className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             >
-              <option value="RIDE">Ojek / Antar Orang</option>
+              <option value="RIDE">Ojek / Antar Penumpang</option>
               <option value="SEND">Kirim Barang</option>
               <option value="SHOP">Titip Beli (Makanan/Barang)</option>
             </select>

@@ -79,7 +79,7 @@ export interface OrderDoc {
 }
 
 export const SERVICE_LABEL: Record<ServiceType, string> = {
-  RIDE: 'Ojek / Antar Orang',
+  RIDE: 'Ojek / Antar Penumpang',
   SEND: 'Kirim Barang',
   SHOP: 'Titip Beli',
 };

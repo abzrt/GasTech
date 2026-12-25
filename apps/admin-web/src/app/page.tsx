@@ -60,7 +60,8 @@ export default function LandingPage() {
           <MapPin className="h-3.5 w-3.5" /> Kurir Online Kabupaten Nunukan
         </div>
         <h1 className="mx-auto max-w-2xl text-3xl font-extrabold leading-tight sm:text-5xl">
-          Antar Orang, Barang &amp; Jastip <span className="text-[#d32f2f]">Cukup Chat WA</span>
+          Antar Penumpang, Barang &amp; Jastip{' '}
+          <span className="text-[#d32f2f]">Cukup Chat WA</span>
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-sm text-zinc-400 sm:text-base">
           Tanpa perlu instal aplikasi. Tarif flat transparan, kurir lokal terverifikasi, dan status
