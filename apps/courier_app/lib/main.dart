@@ -11,6 +11,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'chat_screen.dart';
 import 'local_notif.dart';
 import 'notifications_screen.dart';
 import 'permissions_helper.dart';
@@ -373,6 +374,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<String> _alertedOrderIds = {};
   final Set<String> _alertedBroadcastIds = {};
   Set<String> _readBroadcastIds = {};
+  int _lastChatUnread = 0;
+  String _lastChatText = '';
 
   @override
   void initState() {
@@ -729,17 +732,87 @@ class _HomeScreenState extends State<HomeScreen> {
               }
             }
 
-            return PopScope(
-              canPop: false,
-              onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) _showExitDialog();
-              },
-              child: Scaffold(
-                appBar: AppBar(
-                  title: const Text('GasTech Kurir'),
-                actions: [
-                  IconButton(
-                    onPressed: openNotifications,
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('courierChats')
+                  .doc(widget.uid)
+                  .snapshots(),
+              builder: (context, chatSnap) {
+                final chatData = chatSnap.data?.data();
+                final chatUnread = ((chatData?['unreadByCourier'] ?? 0) as num).toInt();
+                final lastMsg = (chatData?['lastMessage'] ?? '').toString();
+                final lastRole = (chatData?['lastSenderRole'] ?? '').toString();
+
+                if (chatUnread > 0 &&
+                    lastRole == 'ADMIN' &&
+                    (chatUnread > _lastChatUnread || lastMsg != _lastChatText)) {
+                  _lastChatUnread = chatUnread;
+                  _lastChatText = lastMsg;
+                  SystemSound.play(SystemSoundType.alert);
+                  HapticFeedback.mediumImpact();
+                  LocalNotifService.showChatAlert(
+                    title: '💬 Pesan Baru dari Admin GasTech',
+                    body: lastMsg.isNotEmpty ? lastMsg : 'Buka aplikasi untuk membalas pesan admin.',
+                  );
+                } else if (chatUnread == 0) {
+                  _lastChatUnread = 0;
+                }
+
+                void openAdminChat() {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CourierChatScreen(
+                        uid: widget.uid,
+                        courierName: (data?['name'] ?? 'Kurir').toString(),
+                        courierPhotoUrl: data?['photoUrl']?.toString(),
+                      ),
+                    ),
+                  );
+                }
+
+                return PopScope(
+                  canPop: false,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (!didPop) _showExitDialog();
+                  },
+                  child: Scaffold(
+                    appBar: AppBar(
+                      title: const Text('GasTech Kurir'),
+                      actions: [
+                        IconButton(
+                          onPressed: openAdminChat,
+                          tooltip: 'Chat Admin',
+                          icon: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              const Icon(Icons.chat_bubble_outline),
+                              if (chatUnread > 0)
+                                Positioned(
+                                  right: -4,
+                                  top: -4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: GasTechColors.red,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                                    child: Text(
+                                      chatUnread > 9 ? '9+' : '$chatUnread',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: openNotifications,
                     tooltip: 'Pemberitahuan Admin',
                     icon: Stack(
                       clipBehavior: Clip.none,
@@ -805,6 +878,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+            );
+              },
             );
           },
         );

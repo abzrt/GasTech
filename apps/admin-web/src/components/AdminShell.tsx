@@ -23,6 +23,7 @@ import {
   Volume2,
   VolumeX,
   Bell,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
@@ -35,6 +36,7 @@ const NAV = [
   { href: '/payments', label: 'Pembayaran', icon: Wallet },
   { href: '/finance', label: 'Keuangan Kurir', icon: Banknote },
   { href: '/couriers', label: 'Kurir', icon: Bike },
+  { href: '/chat', label: 'Chat Kurir', icon: MessageSquare },
   { href: '/customers', label: 'Pelanggan WA', icon: Users },
   { href: '/broadcasts', label: 'Pemberitahuan', icon: Bell },
   { href: '/areas', label: 'Wilayah Layanan', icon: MapPin },
@@ -50,10 +52,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const initPaidRef = useRef(false);
   const initWdRef = useRef(false);
+  const initChatRef = useRef(false);
   const prevPaidCountRef = useRef(0);
   const prevWdCountRef = useRef(0);
+  const prevChatUnreadRef = useRef(0);
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -89,9 +94,22 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         initWdRef.current = true;
       },
     );
+    const u3 = onSnapshot(collection(db, 'courierChats'), (snap) => {
+      let totalUnread = 0;
+      snap.docs.forEach((d) => {
+        totalUnread += Number(d.data().unreadByAdmin ?? 0);
+      });
+      setUnreadChatCount(totalUnread);
+      if (initChatRef.current && totalUnread > prevChatUnreadRef.current && soundOn) {
+        playNotificationChime();
+      }
+      prevChatUnreadRef.current = totalUnread;
+      initChatRef.current = true;
+    });
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [user, soundOn]);
 
@@ -141,7 +159,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              {item.label}
+              <span className="flex-1">{item.label}</span>
+              {item.href === '/chat' && unreadChatCount > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d32f2f] px-1.5 text-[10px] font-bold text-white ring-1 ring-white/30">
+                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                </span>
+              )}
             </Link>
           );
         })}

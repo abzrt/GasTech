@@ -91,4 +91,30 @@ class LocalNotifService {
       );
     } catch (_) {}
   }
+
+  static Future<void> showChatAlert({
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await init();
+      await _plugin.show(
+        99001,
+        title,
+        body,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'gastech_broadcasts',
+            'Pemberitahuan Admin GasTech',
+            channelDescription: 'Pesan chat realtime dari admin GasTech',
+            importance: Importance.max,
+            priority: Priority.max,
+            playSound: true,
+            enableVibration: true,
+            visibility: NotificationVisibility.public,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
 }

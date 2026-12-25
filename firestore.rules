@@ -174,6 +174,27 @@ service cloud.firestore {
     //   - comment: string | null (optional, 0..500 chars)
     //   - createdAt: timestamp (required, immutable)
     //
+    // Collection: courierChats/{courierId}
+    // Document ID: Courier Firebase Auth UID
+    // Fields:
+    //   - courierId: string (required, 1..128 chars, must equal {courierId}, immutable)
+    //   - courierName: string (required, 1..120 chars)
+    //   - courierPhotoUrl: string | null (optional, valid http/https URL <= 2048 chars or base64 data:image URI <= 350000 chars)
+    //   - lastMessage: string (required, 1..1000 chars)
+    //   - lastSenderRole: string (required, 'ADMIN' | 'COURIER')
+    //   - unreadByAdmin: int (required, 0..10000)
+    //   - unreadByCourier: int (required, 0..10000)
+    //   - updatedAt: timestamp (required)
+    //
+    // Subcollection: courierChats/{courierId}/messages/{messageId}
+    // Document ID: auto-generated message ID (append-only, immutable)
+    // Fields:
+    //   - senderId: string (required, 1..128 chars)
+    //   - senderRole: string (required, 'ADMIN' | 'COURIER')
+    //   - senderName: string (required, 1..120 chars)
+    //   - text: string (required, 1..1000 chars)
+    //   - createdAt: timestamp (required)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -507,6 +528,43 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidCourierChat(data, courierId) {
+      return data.keys().hasOnly([
+          'courierId', 'courierName', 'courierPhotoUrl', 'lastMessage',
+          'lastSenderRole', 'unreadByAdmin', 'unreadByCourier', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'courierId', 'courierName', 'lastMessage',
+          'lastSenderRole', 'unreadByAdmin', 'unreadByCourier', 'updatedAt'
+        ]) &&
+        isValidString(data.courierId, 1, 128) &&
+        data.courierId == courierId &&
+        isValidString(data.courierName, 1, 120) &&
+        (!('courierPhotoUrl' in data) || data.courierPhotoUrl == null ||
+          data.courierPhotoUrl == '' || isValidUrl(data.courierPhotoUrl) ||
+          (data.courierPhotoUrl is string && data.courierPhotoUrl.size() <= 350000 &&
+            data.courierPhotoUrl.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$"))) &&
+        isValidString(data.lastMessage, 1, 1000) &&
+        data.lastSenderRole in ['ADMIN', 'COURIER'] &&
+        data.unreadByAdmin is int && data.unreadByAdmin >= 0 && data.unreadByAdmin <= 10000 &&
+        data.unreadByCourier is int && data.unreadByCourier >= 0 && data.unreadByCourier <= 10000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasOnly([
+          'senderId', 'senderRole', 'senderName', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasAll([
+          'senderId', 'senderRole', 'senderName', 'text', 'createdAt'
+        ]) &&
+        isValidString(data.senderId, 1, 128) &&
+        data.senderRole in ['ADMIN', 'COURIER'] &&
+        isValidString(data.senderName, 1, 120) &&
+        isValidString(data.text, 1, 1000) &&
+        data.createdAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -708,7 +766,30 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 14. Default Deny: block all other paths.
+    // 14. Courier Chats: two-way chat between active admins and couriers.
+    match /courierChats/{courierId} {
+      allow read: if isAdmin() || isSelf(courierId);
+      allow create: if (isAdmin() || (isSelf(courierId) && isActiveCourier())) &&
+        isValidCourierChat(request.resource.data, courierId);
+      allow update: if (isAdmin() || (isSelf(courierId) && isActiveCourier())) &&
+        isValidCourierChat(request.resource.data, courierId) &&
+        areImmutableFieldsUnchanged(['courierId']);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || isSelf(courierId);
+        allow create: if isValidChatMessage(request.resource.data) &&
+          request.resource.data.senderId == request.auth.uid &&
+          (
+            (isAdmin() && request.resource.data.senderRole == 'ADMIN') ||
+            (isSelf(courierId) && isActiveCourier() && request.resource.data.senderRole == 'COURIER')
+          );
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 15. Default Deny: block all other paths.
     match /{document=**} {
       allow read, write: if false;
     }
