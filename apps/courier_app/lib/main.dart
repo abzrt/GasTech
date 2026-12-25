@@ -323,36 +323,98 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _showExitDialog() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final choice = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.power_settings_new, color: GasTechColors.red),
-            SizedBox(width: 8),
-            Expanded(child: Text('Keluar dari GasTech?')),
-          ],
+      builder: (ctx) => Dialog(
+        backgroundColor: isDark ? GasTechColors.darkCard : GasTechColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: GasTechColors.red.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.power_settings_new_rounded,
+                  color: GasTechColors.red,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Keluar dari GasTech?',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Aplikasi tetap berjalan di latar belakang agar GPS & orderan masuk tetap aktif. Pilih tindakan di bawah:',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: isDark ? Colors.white70 : Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isDark ? Colors.white12 : GasTechColors.black,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'background'),
+                  icon: const Icon(Icons.layers_outlined, size: 18),
+                  label: const Text('Jalan di Latar Belakang'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: GasTechColors.red,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'exit'),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Keluar Paksa'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isDark ? Colors.white70 : Colors.grey.shade800,
+                    side: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade300),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'cancel'),
+                  child: const Text('Batal'),
+                ),
+              ),
+            ],
+          ),
         ),
-        content: const Text(
-          'Aplikasi akan tetap berjalan di latar belakang agar GPS & orderan masuk tetap aktif.\n\n'
-          'Pilih "Latar Belakang" untuk meminimalkan aplikasi, atau "Keluar Paksa" untuk menutup sepenuhnya.',
-          style: TextStyle(fontSize: 13, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cancel'),
-            child: const Text('Batal'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'background'),
-            child: const Text('Latar Belakang'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(110, 40)),
-            onPressed: () => Navigator.pop(ctx, 'exit'),
-            child: const Text('Keluar Paksa'),
-          ),
-        ],
       ),
     );
     if (choice == 'background') {
