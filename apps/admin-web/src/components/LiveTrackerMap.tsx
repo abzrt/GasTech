@@ -12,7 +12,7 @@ import {
   Navigation,
   Plus,
 } from 'lucide-react';
-import { fetchRoadRoute } from '@/lib/mapLayers';
+import { fetchRoadRoute } from '@/lib/routing';
 import {
   animateMapLibreMarkerTo,
   createCourierPinElement,

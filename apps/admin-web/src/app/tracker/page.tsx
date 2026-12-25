@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -17,12 +17,15 @@ import {
   Download,
   ExternalLink,
   Navigation,
+  Play,
   Plus,
   RefreshCw,
+  Square,
   Store,
   Trash2,
 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
+import { fetchRoadRoute } from '@/lib/routing';
 import {
   PLACE_CATEGORY_META,
   type MapPlace,
@@ -72,6 +75,172 @@ export default function TrackerPage() {
   const [loadingOsm, setLoadingOsm] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
+
+  // Simulasi Order Live di Peta (tanpa mengubah data Firestore)
+  const [simRunning, setSimRunning] = useState(false);
+  const [simCourier, setSimCourier] = useState<TrackerCourier | null>(null);
+  const [simOrder, setSimOrder] = useState<OrderDoc | null>(null);
+  const simTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const simCancelRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      simCancelRef.current = true;
+      if (simTimerRef.current) clearTimeout(simTimerRef.current);
+    };
+  }, []);
+
+  function stopOrderSimulation() {
+    simCancelRef.current = true;
+    if (simTimerRef.current) clearTimeout(simTimerRef.current);
+    simTimerRef.current = null;
+    setSimRunning(false);
+    setSimCourier(null);
+    setSimOrder(null);
+    setMsg('Simulasi order dihentikan.');
+  }
+
+  async function startOrderSimulation() {
+    if (simRunning) {
+      stopOrderSimulation();
+      return;
+    }
+    simCancelRef.current = false;
+    setSimRunning(true);
+    setMsg('Memulai simulasi order di Nunukan (mode demo, tidak mengubah data asli)...');
+
+    const startPt: [number, number] = [4.1322, 117.6618];
+    const pickupPt: [number, number] = [4.1368, 117.666];
+    const dropoffPt: [number, number] = [4.1436, 117.6728];
+
+    const sampleRoute = (pts: [number, number][], maxSteps: number): [number, number][] => {
+      if (pts.length <= 2) {
+        const res: [number, number][] = [];
+        for (let i = 0; i <= maxSteps; i++) {
+          const t = i / maxSteps;
+          res.push([
+            pts[0][0] + (pts[pts.length - 1][0] - pts[0][0]) * t,
+            pts[0][1] + (pts[pts.length - 1][1] - pts[0][1]) * t,
+          ]);
+        }
+        return res;
+      }
+      const res: [number, number][] = [];
+      for (let i = 0; i <= maxSteps; i++) {
+        const idx = Math.min(pts.length - 1, Math.round((i / maxSteps) * (pts.length - 1)));
+        res.push(pts[idx]);
+      }
+      return res;
+    };
+
+    const [rawLeg1, rawLeg2] = await Promise.all([
+      fetchRoadRoute(startPt, pickupPt),
+      fetchRoadRoute(pickupPt, dropoffPt),
+    ]);
+    if (simCancelRef.current) return;
+
+    const leg1 = sampleRoute(rawLeg1, 8);
+    const leg2 = sampleRoute(rawLeg2, 10);
+
+    const baseOrder: OrderDoc = {
+      id: 'sim-order-demo',
+      code: 'GT-DEMO',
+      serviceType: 'SHOP',
+      vehicleType: 'MOTOR',
+      status: 'ACCEPTED',
+      pickupAddress: 'Warung Makan Alun-Alun',
+      pickupLat: pickupPt[0],
+      pickupLng: pickupPt[1],
+      dropoffAddress: 'Lokasi Anda • Nunukan',
+      dropoffLat: dropoffPt[0],
+      dropoffLng: dropoffPt[1],
+      distanceKm: 1.4,
+      zoneClass: 'CITY',
+      fare: 10000,
+      shoppingTotal: 25000,
+      commission: 1000,
+      courierNet: 9000,
+      note: 'Simulasi order realtime GasTech',
+      customerWa: '628120000000',
+      customerName: 'Pelanggan Demo',
+      courierId: 'sim-courier-demo',
+      courierName: 'Kurir GasTech',
+      areaId: 'pulau-nunukan',
+      areaName: 'Pulau Nunukan',
+      payment: {
+        timing: 'ON_DELIVERY',
+        method: 'CASH',
+        amount: 35000,
+        uniqueCode: 0,
+        status: 'PENDING',
+        markedBy: null,
+        paidAt: null,
+        flagged: false,
+        flagNote: null,
+      },
+      items: [],
+      createdBy: 'demo',
+    };
+
+    const makeCourier = (lat: number, lng: number): TrackerCourier => ({
+      id: 'sim-courier-demo',
+      name: 'Kurir GasTech',
+      phone: '628123456789',
+      vehicleType: 'MOTOR',
+      plate: 'KU 9999 GT',
+      status: 'ACTIVE',
+      isOnline: true,
+      lastLat: lat,
+      lastLng: lng,
+    });
+
+    type Frame = { lat: number; lng: number; status: OrderDoc['status']; delay: number; info: string };
+    const frames: Frame[] = [
+      ...leg1.map((pt, i) => ({
+        lat: pt[0],
+        lng: pt[1],
+        status: 'ACCEPTED' as const,
+        delay: i === 0 ? 500 : 1200,
+        info: 'Simulasi: Kurir GasTech menuju Warung Makan Alun-Alun...',
+      })),
+      {
+        lat: pickupPt[0],
+        lng: pickupPt[1],
+        status: 'AT_PICKUP',
+        delay: 1800,
+        info: 'Simulasi: Kurir tiba di titik jemput (Warung Makan Alun-Alun).',
+      },
+      ...leg2.map((pt) => ({
+        lat: pt[0],
+        lng: pt[1],
+        status: 'ON_TRIP' as const,
+        delay: 1200,
+        info: 'Simulasi: Kurir sedang mengantar pesanan menuju Lokasi Anda...',
+      })),
+      {
+        lat: dropoffPt[0],
+        lng: dropoffPt[1],
+        status: 'ARRIVED',
+        delay: 0,
+        info: 'Simulasi selesai: Kurir Sudah Sampai di tujuan! Klik "Stop Simulasi" untuk membersihkan.',
+      },
+    ];
+
+    setFocusPoint({ lat: pickupPt[0], lng: pickupPt[1], zoom: 15 });
+
+    const runStep = (idx: number) => {
+      if (simCancelRef.current || idx >= frames.length) return;
+      const f = frames[idx];
+      setSimCourier(makeCourier(f.lat, f.lng));
+      setSimOrder({ ...baseOrder, status: f.status });
+      setMsg(f.info);
+      if (idx + 1 < frames.length) {
+        simTimerRef.current = setTimeout(() => runStep(idx + 1), f.delay);
+      }
+    };
+
+    runStep(0);
+  }
 
   // Form tambah tempat custom
   const [showAddPlace, setShowAddPlace] = useState(false);
@@ -337,6 +506,18 @@ export default function TrackerPage() {
           </button>
           <button
             type="button"
+            onClick={() => void startOrderSimulation()}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition ${
+              simRunning
+                ? 'bg-amber-600 hover:bg-amber-700'
+                : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
+          >
+            {simRunning ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {simRunning ? 'Stop Simulasi' : 'Simulasi Order'}
+          </button>
+          <button
+            type="button"
             onClick={() => void simulateMove()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50"
           >
@@ -440,8 +621,8 @@ export default function TrackerPage() {
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <LiveTrackerMap
-            couriers={visibleCouriers}
-            activeOrders={activeOrders}
+            couriers={simCourier ? [...visibleCouriers, simCourier] : visibleCouriers}
+            activeOrders={simOrder ? [...activeOrders, simOrder] : activeOrders}
             places={filteredPlaces}
             showPlaces={showPlaces}
             focusPoint={focusPoint}
