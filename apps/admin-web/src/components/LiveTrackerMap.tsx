@@ -410,7 +410,7 @@ export function LiveTrackerMap({
           <button
             type="button"
             onClick={() => setFollowCourierId(null)}
-            className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 text-[11px] font-bold text-amber-200 shadow backdrop-blur-md hover:bg-amber-500/30"
+            className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/60 bg-zinc-950/85 px-3 py-1 text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-md hover:bg-zinc-900"
           >
             <Navigation className="h-3 w-3" />
             Mengikuti {followedCourier.name} • Klik untuk berhenti

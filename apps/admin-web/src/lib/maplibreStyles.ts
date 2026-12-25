@@ -60,17 +60,72 @@ const HYBRID_STYLE: StyleSpecification = {
   ],
 };
 
+const DARK_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    esriDarkBase: {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      maxzoom: 16,
+      attribution: '&copy; Esri',
+    },
+    esriDarkRoads: {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      maxzoom: 16,
+    },
+    esriDarkLabels: {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      maxzoom: 16,
+    },
+  },
+  layers: [
+    { id: 'esri-dark-base', type: 'raster', source: 'esriDarkBase' },
+    {
+      id: 'esri-dark-roads',
+      type: 'raster',
+      source: 'esriDarkRoads',
+      paint: { 'raster-opacity': 0.85 },
+    },
+    { id: 'esri-dark-labels', type: 'raster', source: 'esriDarkLabels' },
+  ],
+};
+
+const LIGHT_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    osmLight: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    },
+  },
+  layers: [{ id: 'osm-light', type: 'raster', source: 'osmLight' }],
+};
+
 export function getMapLibreStyle(mode: MapLibreMode): string | StyleSpecification {
   switch (mode) {
     case '3D Terang':
-      return 'https://tiles.openfreemap.org/styles/liberty';
+      return LIGHT_STYLE;
     case 'Satelit':
       return SATELLITE_STYLE;
     case 'Hybrid':
       return HYBRID_STYLE;
     case '3D Gelap':
     default:
-      return 'https://tiles.openfreemap.org/styles/dark';
+      return DARK_STYLE;
   }
 }
 
