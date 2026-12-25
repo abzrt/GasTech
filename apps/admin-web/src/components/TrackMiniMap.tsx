@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { attachBaseMapLayers } from '@/lib/mapLayers';
 
 interface Props {
   lat: number;
@@ -22,10 +23,7 @@ export function TrackMiniMap({ lat, lng, courierName }: Props) {
       zoom: 15,
       zoomControl: true,
     });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
-    }).addTo(map);
+    attachBaseMapLayers(map);
 
     const icon = L.divIcon({
       className: 'gastech-track-pin',

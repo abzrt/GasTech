@@ -10,7 +10,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'profile_tab.dart';
 import 'promo_tab.dart';
+import 'splash_screen.dart';
 import 'theme.dart';
 import 'updater.dart';
 
@@ -143,24 +145,48 @@ class GasTechCourierApp extends StatelessWidget {
         theme: buildGasTechTheme(),
         darkTheme: buildGasTechDarkTheme(),
         themeMode: mode,
-        home: StreamBuilder<User?>(
-          stream: FirebaseAuth.instance.authStateChanges(),
-          builder: (context, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                backgroundColor: GasTechColors.red,
-                body: Center(
-                  child: Text(
-                    'GasTech Kurir',
-                    style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              );
-            }
-            return snap.data != null ? HomeScreen(uid: snap.data!.uid) : const LoginScreen();
-          },
-        ),
+        home: const _AppGate(),
       ),
+    );
+  }
+}
+
+class _AppGate extends StatefulWidget {
+  const _AppGate();
+
+  @override
+  State<_AppGate> createState() => _AppGateState();
+}
+
+class _AppGateState extends State<_AppGate> {
+  bool _splashDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _splashDone = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snap) {
+        final Widget child;
+        if (!_splashDone || snap.connectionState == ConnectionState.waiting) {
+          child = const SplashScreen(key: ValueKey('splash'));
+        } else if (snap.data != null) {
+          child = HomeScreen(key: ValueKey('home_${snap.data!.uid}'), uid: snap.data!.uid);
+        } else {
+          child = const LoginScreen(key: ValueKey('login'));
+        }
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          child: child,
+        );
+      },
     );
   }
 }
@@ -427,13 +453,25 @@ class _HomeScreenState extends State<HomeScreen> {
               profile: data,
               docRef: docRef,
               onIncomingIds: _triggerIncomingAlert,
+              onOpenProfile: () => setState(() => _tabIndex = 4),
             );
           } else if (_tabIndex == 1) {
             return _OrderListTab(uid: widget.uid, courierName: (data['name'] ?? 'Kurir').toString());
           } else if (_tabIndex == 2) {
             return _WalletTab(uid: widget.uid, profile: data);
+          } else if (_tabIndex == 3) {
+            return PromoTab(profile: data);
           }
-          return PromoTab(profile: data);
+          return ProfileTab(
+            uid: widget.uid,
+            profile: data,
+            docRef: docRef,
+            onToggleTheme: toggleDarkMode,
+            onLogout: () {
+              _stopGpsStream();
+              FirebaseAuth.instance.signOut();
+            },
+          );
         },
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -446,6 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
           BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
           BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
           BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
         ],
       ),
     );
@@ -458,12 +497,14 @@ class _OrdersTab extends StatelessWidget {
     required this.profile,
     required this.docRef,
     required this.onIncomingIds,
+    required this.onOpenProfile,
   });
 
   final String uid;
   final Map<String, dynamic> profile;
   final DocumentReference<Map<String, dynamic>> docRef;
   final void Function(List<String>) onIncomingIds;
+  final VoidCallback onOpenProfile;
 
   Future<void> _claimOrder(BuildContext context, String orderId, Map<String, dynamic> order) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -507,6 +548,8 @@ class _OrdersTab extends StatelessWidget {
     final active = profile['status'] == 'ACTIVE';
     final balance = profile['balance'] ?? 0;
     final courierName = (profile['name'] ?? 'Kurir').toString();
+    final photoUrl = (profile['photoUrl'] ?? '').toString();
+    final vehicleName = (profile['vehicleName'] ?? '').toString().trim();
 
     final myOrdersQuery = FirebaseFirestore.instance
         .collection('orders')
@@ -527,20 +570,42 @@ class _OrdersTab extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
+                GestureDetector(
+                  onTap: onOpenProfile,
+                  child: Builder(
+                    builder: (_) {
+                      final avatar = courierAvatarProvider(photoUrl);
+                      return CircleAvatar(
+                        radius: 24,
+                        backgroundColor: GasTechColors.red.withValues(alpha: 0.14),
+                        backgroundImage: avatar,
+                        child: avatar == null
+                            ? const Icon(Icons.person, color: GasTechColors.red)
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        courierName,
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${profile['vehicleType'] == 'CAR' ? 'Mobil' : 'Motor'} • ${profile['plate'] ?? '-'}',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ],
+                  child: GestureDetector(
+                    onTap: onOpenProfile,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          courierName,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${profile['vehicleType'] == 'CAR' ? 'Mobil' : 'Motor'}'
+                          '${vehicleName.isNotEmpty ? ' • $vehicleName' : ''}'
+                          ' • ${profile['plate'] ?? '-'}',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 Switch(

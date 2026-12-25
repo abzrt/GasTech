@@ -1,0 +1,684 @@
+import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'theme.dart';
+import 'updater.dart';
+
+/// Mengubah `photoUrl` (data:image base64 atau http/https) menjadi ImageProvider.
+ImageProvider? courierAvatarProvider(String photoUrl) {
+  if (photoUrl.startsWith('data:image/')) {
+    final comma = photoUrl.indexOf(',');
+    if (comma != -1) {
+      try {
+        return MemoryImage(base64Decode(photoUrl.substring(comma + 1)));
+      } catch (_) {
+        return null;
+      }
+    }
+  } else if (photoUrl.startsWith('http')) {
+    return NetworkImage(photoUrl);
+  }
+  return null;
+}
+
+class ProfileTab extends StatefulWidget {
+  const ProfileTab({
+    super.key,
+    required this.uid,
+    required this.profile,
+    required this.docRef,
+    required this.onToggleTheme,
+    required this.onLogout,
+  });
+
+  final String uid;
+  final Map<String, dynamic> profile;
+  final DocumentReference<Map<String, dynamic>> docRef;
+  final Future<void> Function() onToggleTheme;
+  final VoidCallback onLogout;
+
+  @override
+  State<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<ProfileTab> {
+  final _nameCtrl = TextEditingController();
+  final _vehicleNameCtrl = TextEditingController();
+  final _plateCtrl = TextEditingController();
+
+  String _vehicleType = 'MOTOR';
+  String? _areaId;
+  String? _areaName;
+  bool _saving = false;
+  bool _uploadingPhoto = false;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromProfile(widget.profile);
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_initialized) {
+      _syncFromProfile(widget.profile);
+    }
+  }
+
+  void _syncFromProfile(Map<String, dynamic> p) {
+    _nameCtrl.text = (p['name'] ?? '').toString();
+    _vehicleType = (p['vehicleType'] ?? 'MOTOR').toString() == 'CAR' ? 'CAR' : 'MOTOR';
+    _vehicleNameCtrl.text = (p['vehicleName'] ?? '').toString();
+    _plateCtrl.text = (p['plate'] ?? '').toString();
+    _areaId = p['areaId']?.toString();
+    _areaName = p['areaName']?.toString();
+    _initialized = true;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _vehicleNameCtrl.dispose();
+    _plateCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isActive => widget.profile['status'] == 'ACTIVE';
+
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    if (!_isActive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: source,
+      imageQuality: 65,
+      maxWidth: 320,
+      maxHeight: 320,
+    );
+    if (picked == null) return;
+
+    setState(() => _uploadingPhoto = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 250 * 1024) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Ukuran foto terlalu besar, pilih foto lain.')),
+        );
+        return;
+      }
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      await widget.docRef.update({
+        'photoUrl': dataUri,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Foto profil berhasil diperbarui.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan foto: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    if (!_isActive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _uploadingPhoto = true);
+    try {
+      await widget.docRef.update({
+        'photoUrl': null,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Foto profil dihapus.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal menghapus foto: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
+  void _showPhotoOptions(bool hasPhoto) {
+    if (!_isActive || _uploadingPhoto) return;
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Ubah Foto Profil',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: GasTechColors.red),
+                title: const Text('Ambil Foto dari Kamera'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadPhoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: GasTechColors.red),
+                title: const Text('Pilih dari Galeri'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadPhoto(ImageSource.gallery);
+                },
+              ),
+              if (hasPhoto)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Colors.grey),
+                  title: const Text('Hapus Foto Profil'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _removePhoto();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveProfile() async {
+    if (!_isActive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final name = _nameCtrl.text.trim();
+    final vehicleName = _vehicleNameCtrl.text.trim();
+    final plate = _plateCtrl.text.trim().toUpperCase();
+
+    if (name.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Nama lengkap tidak boleh kosong.')));
+      return;
+    }
+    if (vehicleName.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Merk / tipe kendaraan wajib diisi.')));
+      return;
+    }
+    if (plate.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Nomor plat kendaraan wajib diisi.')));
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final updates = <String, dynamic>{
+        'name': name,
+        'vehicleType': _vehicleType,
+        'vehicleName': vehicleName,
+        'plate': plate,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (_areaId != null && _areaId!.isNotEmpty) {
+        updates['areaId'] = _areaId;
+        updates['areaName'] = _areaName;
+      }
+      await widget.docRef.update(updates);
+      _plateCtrl.text = plate;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Profil kurir berhasil disimpan.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan profil: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _showChangePasswordDialog() async {
+    final oldCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+    String? dialogErr;
+    var busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Ganti Password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: oldCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password Lama',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: newCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password Baru (min. 6 karakter)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: confirmCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Ulangi Password Baru',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              if (dialogErr != null) ...[
+                const SizedBox(height: 8),
+                Text(dialogErr!, style: const TextStyle(color: GasTechColors.red, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(minimumSize: const Size(110, 40)),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final oldPass = oldCtrl.text;
+                      final newPass = newCtrl.text;
+                      final confirmPass = confirmCtrl.text;
+                      if (oldPass.isEmpty || newPass.length < 6) {
+                        setDialogState(
+                          () => dialogErr = 'Password baru minimal 6 karakter.',
+                        );
+                        return;
+                      }
+                      if (newPass != confirmPass) {
+                        setDialogState(() => dialogErr = 'Konfirmasi password tidak cocok.');
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        dialogErr = null;
+                      });
+                      try {
+                        final user = FirebaseAuth.instance.currentUser;
+                        if (user == null || user.email == null) {
+                          throw Exception('Sesi login tidak valid.');
+                        }
+                        final cred = EmailAuthProvider.credential(
+                          email: user.email!,
+                          password: oldPass,
+                        );
+                        await user.reauthenticateWithCredential(cred);
+                        await user.updatePassword(newPass);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Password berhasil diperbarui.')),
+                        );
+                      } on FirebaseAuthException catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          dialogErr = e.code == 'wrong-password' || e.code == 'invalid-credential'
+                              ? 'Password lama salah.'
+                              : (e.message ?? 'Gagal mengganti password.');
+                        });
+                      } catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          dialogErr = e.toString();
+                        });
+                      }
+                    },
+              child: Text(busy ? 'Menyimpan...' : 'Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmLogout() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar Akun?'),
+        content: const Text('Anda akan keluar dari akun kurir GasTech di perangkat ini.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(minimumSize: const Size(90, 40)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) widget.onLogout();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final photoUrl = (widget.profile['photoUrl'] ?? '').toString();
+    final avatarImage = courierAvatarProvider(photoUrl);
+    final hasPhoto = avatarImage != null;
+    final phone = (widget.profile['phone'] ?? '-').toString();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // Kartu Foto Profil & Identitas Akun
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    GestureDetector(
+                      onTap: () => _showPhotoOptions(hasPhoto),
+                      child: CircleAvatar(
+                        radius: 48,
+                        backgroundColor: GasTechColors.red.withValues(alpha: 0.14),
+                        backgroundImage: avatarImage,
+                        child: _uploadingPhoto
+                            ? const CircularProgressIndicator(color: GasTechColors.red)
+                            : (!hasPhoto
+                                ? const Icon(Icons.person, size: 48, color: GasTechColors.red)
+                                : null),
+                      ),
+                    ),
+                    Material(
+                      color: GasTechColors.red,
+                      shape: const CircleBorder(),
+                      elevation: 2,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => _showPhotoOptions(hasPhoto),
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.camera_alt, color: Colors.white, size: 18),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  (widget.profile['name'] ?? 'Kurir GasTech').toString(),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  phone,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _isActive ? Colors.green.shade100 : Colors.red.shade100,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _isActive ? 'AKUN AKTIF' : 'AKUN NONAKTIF',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: _isActive ? Colors.green.shade800 : Colors.red.shade800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: _uploadingPhoto ? null : () => _showPhotoOptions(hasPhoto),
+                      icon: const Icon(Icons.edit, size: 15),
+                      label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Ganti Foto'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Form Edit Profil & Kendaraan
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Edit Profil & Kendaraan',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Perubahan langsung tersinkron ke sistem admin & tampilan pelanggan.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _nameCtrl,
+                  enabled: _isActive,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Lengkap',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Jenis Kendaraan',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          Icons.two_wheeler,
+                          size: 18,
+                          color: _vehicleType == 'MOTOR' ? Colors.white : GasTechColors.red,
+                        ),
+                        label: const Center(child: Text('Motor')),
+                        selected: _vehicleType == 'MOTOR',
+                        selectedColor: GasTechColors.red,
+                        labelStyle: TextStyle(
+                          color: _vehicleType == 'MOTOR' ? Colors.white : null,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: _isActive
+                            ? (_) => setState(() => _vehicleType = 'MOTOR')
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          Icons.directions_car,
+                          size: 18,
+                          color: _vehicleType == 'CAR' ? Colors.white : GasTechColors.red,
+                        ),
+                        label: const Center(child: Text('Mobil')),
+                        selected: _vehicleType == 'CAR',
+                        selectedColor: GasTechColors.red,
+                        labelStyle: TextStyle(
+                          color: _vehicleType == 'CAR' ? Colors.white : null,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: _isActive
+                            ? (_) => setState(() => _vehicleType = 'CAR')
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _vehicleNameCtrl,
+                  enabled: _isActive,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: _vehicleType == 'CAR' ? 'Merk & Tipe Mobil' : 'Merk & Tipe Motor',
+                    hintText: _vehicleType == 'CAR'
+                        ? 'Contoh: Toyota Avanza Putih'
+                        : 'Contoh: Honda Beat Hitam',
+                    prefixIcon: Icon(
+                      _vehicleType == 'CAR' ? Icons.directions_car : Icons.two_wheeler,
+                    ),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _plateCtrl,
+                  enabled: _isActive,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor Plat Kendaraan',
+                    hintText: 'Contoh: KU 1234 AB',
+                    prefixIcon: Icon(Icons.pin_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('serviceAreas')
+                      .where('active', isEqualTo: true)
+                      .snapshots(),
+                  builder: (context, snap) {
+                    final docs = snap.data?.docs ?? [];
+                    final validIds = docs.map((d) => d.id).toSet();
+                    final currentVal =
+                        (_areaId != null && validIds.contains(_areaId)) ? _areaId : null;
+
+                    return DropdownButtonFormField<String>(
+                      value: currentVal,
+                      decoration: const InputDecoration(
+                        labelText: 'Wilayah Operasional',
+                        prefixIcon: Icon(Icons.map_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: docs
+                          .map((d) => DropdownMenuItem<String>(
+                                value: d.id,
+                                child: Text((d.data()['name'] ?? d.id).toString()),
+                              ))
+                          .toList(),
+                      onChanged: _isActive
+                          ? (val) {
+                              if (val == null) return;
+                              final matched = docs.firstWhere((d) => d.id == val);
+                              setState(() {
+                                _areaId = val;
+                                _areaName = (matched.data()['name'] ?? val).toString();
+                              });
+                            }
+                          : null,
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: (_saving || !_isActive) ? null : _saveProfile,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+                ),
+                if (!_isActive)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Akun sedang nonaktif. Hubungi admin untuk mengaktifkan kembali.',
+                      style: TextStyle(fontSize: 12, color: GasTechColors.red),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Pengaturan Akun & Aplikasi
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.lock_outline, color: GasTechColors.red),
+                title: const Text('Ganti Password'),
+                subtitle: const Text('Ubah password login akun kurir'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _showChangePasswordDialog,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
+                title: Text(isDark ? 'Mode Terang' : 'Mode Gelap'),
+                subtitle: const Text('Ubah tampilan aplikasi'),
+                trailing: Switch(
+                  value: isDark,
+                  activeColor: GasTechColors.red,
+                  onChanged: (_) => widget.onToggleTheme(),
+                ),
+                onTap: () => widget.onToggleTheme(),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.system_update),
+                title: const Text('Cek Update APK'),
+                subtitle: const Text('Periksa versi terbaru GasTech Kurir'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.logout, color: GasTechColors.red),
+                title: const Text(
+                  'Keluar Akun',
+                  style: TextStyle(color: GasTechColors.red, fontWeight: FontWeight.w600),
+                ),
+                onTap: _confirmLogout,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+}

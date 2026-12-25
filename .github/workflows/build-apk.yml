@@ -145,10 +145,11 @@ jobs:
             sed -i '/<application/i\    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>' "$MANIFEST"
           fi
 
-      - name: Install Flutter packages & generate launcher icon
+      - name: Install Flutter packages & generate launcher icon + splash
         run: |
           flutter pub get
           dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
 
       - name: Build Release APK
         run: |

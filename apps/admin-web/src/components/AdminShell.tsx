@@ -35,7 +35,7 @@ const NAV = [
   { href: '/finance', label: 'Keuangan Kurir', icon: Banknote },
   { href: '/couriers', label: 'Kurir', icon: Bike },
   { href: '/customers', label: 'Pelanggan WA', icon: Users },
-  { href: '/areas', label: 'Wilayah & Zona', icon: MapPin },
+  { href: '/areas', label: 'Wilayah Layanan', icon: MapPin },
   { href: '/tariff', label: 'Cek Tarif', icon: Calculator },
   { href: '/admins', label: 'Admin', icon: ShieldCheck },
   { href: '/settings', label: 'Pengaturan', icon: Settings },

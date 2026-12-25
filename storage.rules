@@ -15,6 +15,16 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    // Foto profil kurir (hanya pemilik akun yang boleh unggah/hapus)
+    match /couriers/{uid}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && (request.resource == null
+          || (request.resource.size < 5 * 1024 * 1024
+            && request.resource.contentType.matches('image/.*')));
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

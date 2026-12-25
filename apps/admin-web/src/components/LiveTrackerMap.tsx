@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { attachBaseMapLayers } from '@/lib/mapLayers';
 import type { OrderDoc } from '@/lib/orders';
 import { PLACE_CATEGORY_META, type MapPlace, type TrackerCourier } from '@/lib/places';
 
@@ -44,10 +45,7 @@ export function LiveTrackerMap({
       zoom: 13,
       zoomControl: true,
     });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
-      maxZoom: 19,
-    }).addTo(map);
+    attachBaseMapLayers(map);
 
     placeLayerRef.current = L.layerGroup().addTo(map);
     courierLayerRef.current = L.layerGroup().addTo(map);

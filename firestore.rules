@@ -50,6 +50,7 @@ service cloud.firestore {
     //   - areaId: string | null (optional, 1..128 chars)
     //   - areaName: string | null (optional, 1..120 chars)
     //   - fcmToken: string | null (optional, 1..512 chars)
+    //   - photoUrl: string | null (optional, valid http/https URL <= 2048 chars or base64 data:image URI <= 350000 chars)
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp | null (optional)
     //
@@ -258,7 +259,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'name', 'phone', 'email', 'vehicleType', 'vehicleName', 'plate',
           'status', 'isOnline', 'lastLat', 'lastLng', 'lastSeenAt',
-          'balance', 'areaId', 'areaName', 'fcmToken', 'createdAt', 'updatedAt'
+          'balance', 'areaId', 'areaName', 'fcmToken', 'photoUrl', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasAll([
           'name', 'phone', 'email', 'vehicleType', 'vehicleName', 'plate',
@@ -281,6 +282,10 @@ service cloud.firestore {
         isValidNullableString(data, 'areaId', 1, 128) &&
         isValidNullableString(data, 'areaName', 1, 120) &&
         isValidNullableString(data, 'fcmToken', 1, 512) &&
+        (!('photoUrl' in data) || data.photoUrl == null ||
+          data.photoUrl == '' || isValidUrl(data.photoUrl) ||
+          (data.photoUrl is string && data.photoUrl.size() <= 350000 &&
+            data.photoUrl.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$"))) &&
         data.createdAt is timestamp &&
         isValidNullableTimestamp(data, 'updatedAt');
     }
@@ -477,7 +482,9 @@ service cloud.firestore {
           (isSelf(uid) &&
             resource.data.status == 'ACTIVE' &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'isOnline', 'lastLat', 'lastLng', 'lastSeenAt', 'fcmToken'
+              'isOnline', 'lastLat', 'lastLng', 'lastSeenAt', 'fcmToken',
+              'name', 'vehicleType', 'vehicleName', 'plate',
+              'areaId', 'areaName', 'photoUrl', 'updatedAt'
             ]))
         );
       allow delete: if isOperator();
