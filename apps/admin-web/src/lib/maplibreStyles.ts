@@ -62,47 +62,6 @@ const HYBRID_STYLE: StyleSpecification = {
   ],
 };
 
-const DARK_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    esriDarkBase: {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      maxzoom: 16,
-      attribution: '&copy; Esri',
-    },
-    esriDarkRoads: {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      maxzoom: 16,
-    },
-    esriDarkLabels: {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      maxzoom: 16,
-    },
-  },
-  layers: [
-    { id: 'esri-dark-base', type: 'raster', source: 'esriDarkBase' },
-    {
-      id: 'esri-dark-roads',
-      type: 'raster',
-      source: 'esriDarkRoads',
-      paint: { 'raster-opacity': 0.85 },
-    },
-    { id: 'esri-dark-labels', type: 'raster', source: 'esriDarkLabels' },
-  ],
-};
-
 const LIGHT_STYLE: StyleSpecification = {
   version: 8,
   sources: {

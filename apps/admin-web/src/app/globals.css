@@ -55,55 +55,8 @@ body {
   animation: gastechPulse 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.gastech-dark-map .leaflet-container {
-  background: #0d1117;
-}
-
-.gastech-dark-tiles {
-  filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(70%);
-}
-
 .gastech-invert-canvas .maplibregl-canvas {
   filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(78%);
-}
-
-.gastech-dark-map .leaflet-control-layers {
-  background: rgba(18, 22, 28, 0.82) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  border-radius: 12px !important;
-  color: #f4f4f5 !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
-}
-
-.gastech-dark-map .leaflet-control-layers-toggle {
-  filter: invert(1) brightness(1.2);
-}
-
-.gastech-dark-map .leaflet-control-zoom {
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  border-radius: 12px !important;
-  overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
-}
-
-.gastech-dark-map .leaflet-control-zoom a {
-  background: rgba(18, 22, 28, 0.85) !important;
-  color: #ffffff !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
-}
-
-.gastech-dark-map .leaflet-control-zoom a:hover {
-  background: rgba(38, 44, 54, 0.95) !important;
-}
-
-.gastech-dark-map .leaflet-popup-content-wrapper,
-.gastech-dark-map .leaflet-popup-tip {
-  background: rgba(18, 22, 28, 0.92) !important;
-  color: #f4f4f5 !important;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
 }
 
 .gastech-dark-map .maplibregl-popup-content {

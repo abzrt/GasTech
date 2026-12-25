@@ -8,9 +8,7 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@types/leaflet": "^1.9.23",
     "firebase": "^11.1.0",
-    "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "maplibre-gl": "^6.23.1",
     "next": "15.5.31",
