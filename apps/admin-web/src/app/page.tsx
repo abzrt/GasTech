@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { doc, getDoc } from 'firebase/firestore';
 import {
+  ArrowRight,
   Bike,
   Car,
   Package,
@@ -17,7 +17,6 @@ import {
   MessageCircle,
   GraduationCap,
 } from 'lucide-react';
-import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { normalizePhone } from '@/lib/geo';
 
 export default function LandingPage() {
@@ -29,14 +28,25 @@ export default function LandingPage() {
   const [quickService, setQuickService] = useState('Ojek Motor');
 
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
-    getDoc(doc(getFirebaseDb(), 'settings', 'public'))
-      .then((snap) => {
-        if (snap.exists() && snap.data().adminWhatsapp) {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [{ getFirebaseDb, isFirebaseConfigured }, { doc, getDoc }] = await Promise.all([
+          import('@/lib/firebase'),
+          import('firebase/firestore'),
+        ]);
+        if (cancelled || !isFirebaseConfigured) return;
+        const snap = await getDoc(doc(getFirebaseDb(), 'settings', 'public'));
+        if (!cancelled && snap.exists() && snap.data().adminWhatsapp) {
           setAdminWa(normalizePhone(String(snap.data().adminWhatsapp)));
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Abaikan jika gagal memuat pengaturan publik
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function onLogoClick() {
@@ -106,7 +116,7 @@ export default function LandingPage() {
           Antar Penumpang, Barang &amp; Jastip{' '}
           <span className="text-[#d32f2f]">Cukup Chat WA</span>
         </h1>
-        <p className="mx-auto mt-4 max-w-xl text-sm text-zinc-400 sm:text-base">
+        <p className="mx-auto mt-4 max-w-xl text-sm text-zinc-300 sm:text-base">
           Tanpa perlu instal aplikasi. Tarif flat transparan, kurir lokal terverifikasi, dan status
           pesanan bisa dilacak langsung secara realtime di <strong>gastech.my.id</strong>.
         </p>
@@ -114,33 +124,34 @@ export default function LandingPage() {
         {/* Kotak Lacak Pesanan */}
         <form
           onSubmit={onTrack}
-          className="mx-auto mt-8 flex max-w-md flex-col gap-2 sm:flex-row"
+          className="mx-auto mt-8 flex max-w-xl flex-col gap-2.5 sm:flex-row"
         >
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
               aria-label="Masukkan kode order pesanan"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Masukkan kode order (contoh: GT-4821)"
-              className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-9 pr-3 text-sm text-white outline-none focus:border-[#d32f2f]"
+              placeholder="Kode order (contoh: GT-4821)"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-400 outline-none transition-colors focus:border-[#d32f2f]"
             />
           </div>
           <button
             type="submit"
-            className="min-h-[44px] rounded-xl bg-[#d32f2f] px-5 py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#b71c1c] hover:shadow-lg hover:shadow-red-900/30"
+            className="group inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#d32f2f] px-5 py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#b71c1c] hover:shadow-lg hover:shadow-red-900/30"
           >
             Lacak Pesanan
+            <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
         </form>
 
         {/* Pesan Cepat via WhatsApp (dirender langsung untuk mencegah layout shift / CLS) */}
-        <div className="mx-auto mt-6 flex min-h-[64px] max-w-md flex-col items-stretch justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
+        <div className="mx-auto mt-4 flex min-h-[64px] max-w-xl flex-col items-stretch justify-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
           <select
             aria-label="Pilih layanan pesan WhatsApp"
             value={quickService}
             onChange={(e) => setQuickService(e.target.value)}
-            className="min-h-[40px] w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white sm:w-auto"
+            className="min-h-[44px] w-full flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white outline-none focus:border-[#d32f2f]"
           >
             <option value="Ojek Motor">🛵 Ojek Motor</option>
             <option value="Antar Mobil">🚗 Antar Mobil</option>
@@ -155,14 +166,15 @@ export default function LandingPage() {
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#15803d] px-4 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#166534] hover:shadow-lg hover:shadow-green-900/30"
+              className="group inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#15803d] px-5 py-2.5 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#166534] hover:shadow-lg hover:shadow-green-900/30"
             >
-              <MessageCircle className="h-4 w-4" /> Pesan via WhatsApp
+              <MessageCircle className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+              Pesan via WhatsApp
             </a>
           ) : (
             <span
               aria-live="polite"
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#15803d]/80 px-4 py-2 text-xs font-bold text-white"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#15803d]/85 px-5 py-2.5 text-xs font-bold text-white"
             >
               <MessageCircle className="h-4 w-4" /> Pesan via WhatsApp
             </span>
@@ -187,7 +199,7 @@ export default function LandingPage() {
             />
             <ServiceCard
               icon={<GraduationCap className="h-6 w-6 text-[#d32f2f]" />}
-              title="Carteran Anak Sekolah"
+              title="Carteran Sekolah"
               desc="Antar jemput anak sekolah harian atau langganan bulanan, aman & tepat waktu."
             />
             <ServiceCard
@@ -222,7 +234,7 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-zinc-400">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-zinc-300">
           <span className="inline-flex items-center gap-1.5">
             <QrCode className="h-4 w-4 text-[#d32f2f]" /> Bayar via QRIS (Awal / di Tujuan)
           </span>
@@ -233,11 +245,11 @@ export default function LandingPage() {
       </section>
       </main>
 
-      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-400">
+      <footer className="border-t border-zinc-800/80 px-6 py-6 text-center text-xs text-zinc-300">
         <div className="mb-1">
           <Link
             href="/gabung"
-            className="group inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 py-2 font-semibold text-zinc-200 underline underline-offset-4 transition-all duration-200 hover:bg-zinc-900 hover:text-white"
+            className="group inline-flex min-h-[44px] flex-wrap items-center justify-center gap-1 rounded-lg px-3 py-2 font-semibold text-zinc-100 underline underline-offset-4 transition-all duration-200 hover:bg-zinc-900 hover:text-white"
           >
             Ingin penghasilan tambahan? Daftar Jadi Mitra Kurir GasTech
             <span aria-hidden="true" className="inline-block transition-transform duration-200 group-hover:translate-x-1">
@@ -261,10 +273,10 @@ function ServiceCard({
   desc: string;
 }) {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-5">
+    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-zinc-700">
       <div className="mb-3">{icon}</div>
       <div className="font-bold text-white">{title}</div>
-      <p className="mt-1 text-xs text-zinc-400">{desc}</p>
+      <p className="mt-1 text-xs leading-relaxed text-zinc-300">{desc}</p>
     </div>
   );
 }

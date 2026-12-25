@@ -2,9 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { ArrowLeft, CheckCircle2, Download } from 'lucide-react';
-import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { normalizePhone } from '@/lib/geo';
 
 export default function GabungPage() {
@@ -34,13 +32,15 @@ export default function GabungPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!isFirebaseConfigured) return;
     setError('');
     const wa = normalizePhone(phone);
     if (wa.length < 9) return setError('Masukkan nomor HP/WhatsApp yang valid.');
 
     setBusy(true);
     try {
+      const [{ getFirebaseDb, isFirebaseConfigured }, { addDoc, collection, serverTimestamp }] =
+        await Promise.all([import('@/lib/firebase'), import('firebase/firestore')]);
+      if (!isFirebaseConfigured) return;
       await addDoc(collection(getFirebaseDb(), 'courierApplications'), {
         name: name.trim(),
         phone: wa,
@@ -124,6 +124,7 @@ export default function GabungPage() {
               <input
                 id="gabung-name"
                 name="name"
+                aria-label="Nama Lengkap"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -142,6 +143,7 @@ export default function GabungPage() {
               <input
                 id="gabung-phone"
                 name="phone"
+                aria-label="Nomor HP atau WhatsApp Aktif"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -199,6 +201,7 @@ export default function GabungPage() {
               <input
                 id="gabung-vehicle-name"
                 name="vehicleName"
+                aria-label="Merk atau Tipe Kendaraan"
                 required
                 value={vehicleName}
                 onChange={(e) => setVehicleName(e.target.value)}
@@ -217,6 +220,7 @@ export default function GabungPage() {
               <input
                 id="gabung-plate"
                 name="plate"
+                aria-label="Plat Nomor"
                 required
                 value={plate}
                 onChange={(e) => setPlate(e.target.value)}
@@ -251,9 +255,9 @@ export default function GabungPage() {
             href={apkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#d32f2f] px-4 py-2.5 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#b71c1c] hover:shadow-lg hover:shadow-red-900/30"
+            className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-sm font-bold text-zinc-100 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#d32f2f] hover:bg-zinc-800 hover:text-white"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-4 w-4 text-[#d32f2f]" />
             Unduh APK GasTech Kurir
           </a>
         </div>

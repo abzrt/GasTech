@@ -77,7 +77,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="font-sans antialiased">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#d32f2f] focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-white focus:shadow-lg"
+          className="fixed left-4 top-4 z-50 inline-flex min-h-[40px] -translate-y-24 items-center rounded-lg bg-[#d32f2f] px-4 py-2 text-sm font-bold text-white shadow-lg transition-transform duration-150 focus:translate-y-0 focus:outline-none focus:ring-2 focus:ring-white"
         >
           Lewati ke konten utama
         </a>
