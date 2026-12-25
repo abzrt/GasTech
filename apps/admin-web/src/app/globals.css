@@ -59,6 +59,10 @@ body {
   background: #0d1117;
 }
 
+.gastech-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(86%) contrast(94%) saturate(70%);
+}
+
 .gastech-dark-map .leaflet-control-layers {
   background: rgba(18, 22, 28, 0.82) !important;
   backdrop-filter: blur(12px);

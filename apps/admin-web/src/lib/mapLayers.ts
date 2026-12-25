@@ -4,9 +4,10 @@ export type BaseMapMode = 'Gelap' | 'Standar' | 'Satelit' | 'Hybrid' | 'Terrain'
 
 /** Pasang layer peta dasar (Gelap, Standar, Satelit, Hybrid, Terrain) + tombol switcher di pojok kanan atas. */
 export function attachBaseMapLayers(map: L.Map, defaultMode: BaseMapMode = 'Gelap'): void {
-  const gelap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 20,
+  const gelap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap',
+    maxZoom: 19,
+    className: 'gastech-dark-tiles',
   });
 
   const standar = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
