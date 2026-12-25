@@ -1,0 +1,14 @@
+{
+  "name": "gastech",
+  "private": true,
+  "version": "0.1.0",
+  "description": "GasTech (gastech.my.id) - layanan antar on-demand Kabupaten Nunukan berbasis Firebase",
+  "workspaces": [
+    "apps/admin-web"
+  ],
+  "scripts": {
+    "web:dev": "npm run dev -w apps/admin-web",
+    "web:build": "npm run build -w apps/admin-web",
+    "deploy": "npm run build -w apps/admin-web && npx firebase-tools deploy --only hosting,firestore,storage"
+  }
+}

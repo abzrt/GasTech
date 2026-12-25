@@ -1,0 +1,237 @@
+import {
+  collection,
+  doc,
+  runTransaction,
+  serverTimestamp,
+  type Timestamp,
+} from 'firebase/firestore';
+import { getFirebaseDb } from './firebase';
+import { normalizePhone, rupiah } from './geo';
+
+export type ServiceType = 'RIDE' | 'SEND' | 'SHOP';
+export type VehicleType = 'MOTOR' | 'CAR';
+export type ZoneClass = 'CITY' | 'OUTSIDE' | 'CUSTOM';
+export type OrderStatus =
+  | 'WAITING_PAYMENT'
+  | 'SEARCHING'
+  | 'ACCEPTED'
+  | 'AT_PICKUP'
+  | 'ON_TRIP'
+  | 'ARRIVED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type PaymentTiming = 'UPFRONT' | 'ON_DELIVERY';
+export type PaymentMethod = 'QRIS' | 'CASH';
+
+export interface ShoppingItem {
+  name: string;
+  qty: number;
+  estPrice: number;
+}
+
+export interface OrderPayment {
+  timing: PaymentTiming;
+  method: PaymentMethod | null;
+  amount: number;
+  uniqueCode: number;
+  status: 'PENDING' | 'PAID';
+  markedBy: string | null;
+  paidAt: Timestamp | null;
+  flagged: boolean;
+  flagNote: string | null;
+}
+
+export interface OrderDoc {
+  id: string;
+  code: string;
+  serviceType: ServiceType;
+  vehicleType: VehicleType;
+  status: OrderStatus;
+  pickupAddress: string;
+  pickupLat: number;
+  pickupLng: number;
+  dropoffAddress: string;
+  dropoffLat: number;
+  dropoffLng: number;
+  distanceKm: number;
+  zoneClass: ZoneClass;
+  fare: number;
+  shoppingTotal: number;
+  commission: number;
+  courierNet: number;
+  note: string | null;
+  customerWa: string;
+  customerName: string;
+  courierId: string | null;
+  courierName: string | null;
+  areaId: string;
+  areaName: string;
+  payment: OrderPayment;
+  items: ShoppingItem[];
+  settled?: boolean;
+  createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+  completedAt?: Timestamp | null;
+}
+
+export const SERVICE_LABEL: Record<ServiceType, string> = {
+  RIDE: 'Ojek / Antar Orang',
+  SEND: 'Kirim Barang',
+  SHOP: 'Titip Beli',
+};
+
+export const STATUS_LABEL: Record<OrderStatus, string> = {
+  WAITING_PAYMENT: 'Menunggu Bayar Awal',
+  SEARCHING: 'Cari Kurir',
+  ACCEPTED: 'Kurir Menuju Jemput',
+  AT_PICKUP: 'Tiba di Jemput',
+  ON_TRIP: 'Dalam Perjalanan',
+  ARRIVED: 'Sampai Tujuan',
+  COMPLETED: 'Selesai',
+  CANCELLED: 'Dibatalkan',
+};
+
+export function generateOrderCode(): string {
+  const now = new Date();
+  const y = String(now.getFullYear()).slice(-2);
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `GT-${y}${m}${d}-${rand}`;
+}
+
+export function generateUniqueCode(): number {
+  return Math.floor(11 + Math.random() * 189);
+}
+
+export function buildWaLink(waNumber: string, text: string): string {
+  const phone = normalizePhone(waNumber);
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
+export function waQuoteTemplate(order: OrderDoc): string {
+  const lines = [
+    `Halo Kak ${order.customerName || ''}, berikut rincian pesanan *GasTech* (${order.code}):`,
+    ``,
+    `• Layanan: *${SERVICE_LABEL[order.serviceType]}* (${order.vehicleType === 'CAR' ? 'Mobil' : 'Motor'})`,
+    `• Jemput: ${order.pickupAddress}`,
+    `• Tujuan: ${order.dropoffAddress}`,
+    `• Ongkos: *${rupiah(order.fare)}*`,
+  ];
+  if (order.shoppingTotal > 0) {
+    lines.push(`• Estimasi Belanja: ${rupiah(order.shoppingTotal)}`);
+  }
+  if (order.payment.timing === 'UPFRONT') {
+    const total = order.payment.amount + order.payment.uniqueCode;
+    lines.push(
+      `• Total Bayar Awal (QRIS + kode unik): *${rupiah(total)}*`,
+      ``,
+      `Silakan transfer via QRIS GasTech lalu kirim bukti bayar agar kurir segera berangkat ya Kak.`,
+    );
+  } else {
+    lines.push(
+      `• Total Bayar di Tujuan (QRIS / Cash): *${rupiah(order.payment.amount)}*`,
+      ``,
+      `Apakah pesanan sudah sesuai untuk langsung kami carikan kurir?`,
+    );
+  }
+  return lines.join('\n');
+}
+
+export function waCourierAssignedTemplate(
+  order: OrderDoc,
+  courier: { name: string; phone: string; vehicleName?: string; plate?: string },
+): string {
+  return [
+    `Kurir *GasTech* sudah ditugaskan untuk pesanan *${order.code}*!`,
+    ``,
+    `• Nama Kurir: *${courier.name}*`,
+    `• Kendaraan: ${courier.vehicleName || '-'} (${courier.plate || '-'})`,
+    `• No HP/WA: ${courier.phone}`,
+    ``,
+    `Kurir sedang menuju lokasi penjemputan. Terima kasih sudah menggunakan GasTech (gastech.my.id).`,
+  ].join('\n');
+}
+
+export function waCompletedTemplate(order: OrderDoc): string {
+  return [
+    `Terima kasih Kak ${order.customerName || ''}! Pesanan *GasTech* (${order.code}) telah selesai.`,
+    `Total dibayar: *${rupiah(order.payment.amount)}* (${order.payment.method ?? '-'}).`,
+    ``,
+    `Butuh antar lagi? Chat kami kapan saja di WA ini. — *GasTech Nunukan*`,
+  ].join('\n');
+}
+
+/**
+ * Catat hasil order yang sudah LUNAS ke saldo kurir & ledger secara atomik.
+ * - QRIS: saldo kurir += (fare - commission) + shoppingTotal
+ * - CASH: saldo kurir -= commission (kurir pegang uang tunai)
+ */
+export async function settleOrderToCourier(orderId: string): Promise<void> {
+  const db = getFirebaseDb();
+  await runTransaction(db, async (tx) => {
+    const orderRef = doc(db, 'orders', orderId);
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists()) throw new Error('Order tidak ditemukan');
+    const order = orderSnap.data() as Omit<OrderDoc, 'id'>;
+
+    if (order.settled) return;
+    if (!order.courierId) throw new Error('Order belum memiliki kurir');
+    if (order.payment?.status !== 'PAID' || !order.payment?.method) {
+      throw new Error('Pembayaran belum berstatus LUNAS');
+    }
+
+    const courierRef = doc(db, 'couriers', order.courierId);
+    const courierSnap = await tx.get(courierRef);
+    if (!courierSnap.exists()) throw new Error('Data kurir tidak ditemukan');
+
+    const currentBalance = Number(courierSnap.data().balance ?? 0);
+    const fare = Math.round(order.fare ?? 0);
+    const commission = Math.round(order.commission ?? 0);
+    const shopping = Math.round(order.shoppingTotal ?? 0);
+
+    let delta = 0;
+    let type = 'ORDER_EARNING';
+    let note = '';
+
+    if (order.payment.method === 'QRIS') {
+      delta = fare - commission + shopping;
+      type = 'ORDER_EARNING';
+      note =
+        shopping > 0
+          ? `Order ${order.code} (QRIS): 98% ongkos + ganti belanja ${rupiah(shopping)}`
+          : `Order ${order.code} (QRIS): 98% ongkos`;
+    } else {
+      delta = -commission;
+      type = 'COMMISSION';
+      note = `Order ${order.code} (Cash): potongan komisi 2%`;
+    }
+
+    const balanceAfter = currentBalance + delta;
+
+    tx.update(courierRef, {
+      balance: balanceAfter,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (delta !== 0) {
+      const ledgerRef = doc(collection(db, 'ledger'));
+      tx.set(ledgerRef, {
+        courierId: order.courierId,
+        type,
+        amount: delta,
+        balanceAfter,
+        orderId,
+        note,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    tx.update(orderRef, {
+      settled: true,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}

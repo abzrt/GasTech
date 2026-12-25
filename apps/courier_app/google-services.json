@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "439081821089",
+    "project_id": "gastech-c1af5",
+    "storage_bucket": "gastech-c1af5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:439081821089:android:5968f96127a42b858561e0",
+        "android_client_info": {
+          "package_name": "id.my.gastech.gastech_courier"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC0A_7_JfvfBUtV-5xUyC3ASiNiVdgkbkk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

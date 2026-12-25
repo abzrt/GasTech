@@ -1,0 +1,448 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model — GasTech Courier Platform (Kabupaten Nunukan)
+    // ===============================================================
+    //
+    // Collection: admins/{uid}
+    // Document ID: Firebase Auth UID
+    // Fields:
+    //   - name: string (required, 1..120 chars)
+    //   - email: string (required, valid email, <= 254 chars)
+    //   - role: string (required, 'OWNER' | 'ADMIN' | 'FINANCE')
+    //   - active: bool (required)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp | null (optional)
+    //
+    // Collection: settings/{docId} (e.g. settings/app)
+    // Document ID: config document ID
+    // Fields: owner-managed configuration map (1..50 keys)
+    //   - updatedAt: timestamp | null (optional)
+    //   - updatedBy: string | null (optional, <= 128 chars)
+    //
+    // Collection: serviceAreas/{areaId}
+    // Document ID: area ID
+    // Fields: operator-managed area configuration map (1..30 keys)
+    //   - name: string (required, 1..120 chars)
+    //   - active: bool (optional)
+    //   - createdAt: timestamp (optional, immutable if present)
+    //   - updatedAt: timestamp | null (optional)
+    //
+    // Collection: couriers/{uid}
+    // Document ID: Firebase Auth UID
+    // Fields:
+    //   - name: string (required, 1..120 chars)
+    //   - phone: string (required, 1..30 chars)
+    //   - email: string (required, valid email, <= 254 chars)
+    //   - vehicleType: string (required, 'MOTOR' | 'CAR')
+    //   - vehicleName: string (required, 1..100 chars)
+    //   - plate: string (required, 1..30 chars)
+    //   - status: string (required, 'ACTIVE' | 'SUSPENDED')
+    //   - isOnline: bool (required)
+    //   - lastLat: number | null (optional, -90..90)
+    //   - lastLng: number | null (optional, -180..180)
+    //   - lastSeenAt: timestamp | null (optional)
+    //   - balance: int (required, -1_000_000_000..1_000_000_000)
+    //   - areaId: string | null (optional, 1..128 chars)
+    //   - areaName: string | null (optional, 1..120 chars)
+    //   - fcmToken: string | null (optional, 1..512 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp | null (optional)
+    //
+    // Collection: customers/{waNumber}
+    // Document ID: WhatsApp number
+    // Fields: admin-managed customer profile map (1..30 keys)
+    //   - createdAt: timestamp (optional, immutable if present)
+    //   - updatedAt: timestamp | null (optional)
+    //
+    // Collection: orders/{orderId}
+    // Document ID: order ID
+    // Fields:
+    //   - code: string (required, 1..64 chars, immutable)
+    //   - status: string (required, 1..40 chars)
+    //   - courierId: string | null (optional, 1..128 chars)
+    //   - areaId: string | null (optional, 1..128 chars)
+    //   - customerWa: string | null (optional, 1..30 chars)
+    //   - fare: number | null (optional, 0..100_000_000)
+    //   - commission: number | null (optional, 0..100_000_000)
+    //   - shoppingTotal: number | null (optional, 0..100_000_000)
+    //   - payment: map | string | null (optional)
+    //   - photos: list | map | null (optional, <= 20 entries)
+    //   - items: list | null (optional, <= 100 entries)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp | null (optional)
+    //   - completedAt: timestamp | null (optional)
+    //
+    // Collection: ledger/{entryId}
+    // Document ID: auto-generated entry ID (append-only, immutable)
+    // Fields:
+    //   - courierId: string (required, 1..128 chars)
+    //   - amount: int (required, non-zero, -1_000_000_000..1_000_000_000)
+    //   - type: string (required, 1..50 chars)
+    //   - createdAt: timestamp (required)
+    //   - note / description / orderId / withdrawalId: string | null (optional)
+    //
+    // Collection: withdrawals/{withdrawalId}
+    // Document ID: withdrawal request ID
+    // Fields:
+    //   - courierId: string (required, 1..128 chars, immutable)
+    //   - courierName: string (required, 1..120 chars, immutable)
+    //   - amount: int (required, > 0, <= 1_000_000_000, immutable)
+    //   - destination: string (required, 1..250 chars, immutable)
+    //   - status: string (required, 'REQUESTED' | 'PAID' | 'REJECTED')
+    //   - transferProofUrl: string | null (optional, valid http/https URL, <= 2048 chars)
+    //   - note: string | null (optional, <= 500 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - processedAt: timestamp | null (optional)
+    //   - processedBy: string | null (optional, 1..128 chars)
+    //   - updatedAt: timestamp | null (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Authentication & Role Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
+    function isOwner() {
+      return isAdmin() &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'OWNER';
+    }
+
+    function isOperator() {
+      return isAdmin() &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['OWNER', 'ADMIN'];
+    }
+
+    function isActiveCourier() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/couriers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.status == 'ACTIVE';
+    }
+
+    // ===============================================================
+    // Validation Helper Functions
+    // ===============================================================
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    function isValidNullableTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isValidNullableNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidAdmin(data) {
+      return data.keys().hasOnly(['name', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['name', 'email', 'role', 'active', 'createdAt']) &&
+        isValidString(data.name, 1, 120) &&
+        isValidEmail(data.email) &&
+        data.role in ['OWNER', 'ADMIN', 'FINANCE'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSettings(data) {
+      return data is map &&
+        data.size() > 0 &&
+        data.size() <= 50 &&
+        isValidNullableTimestamp(data, 'updatedAt') &&
+        isValidNullableString(data, 'updatedBy', 1, 128);
+    }
+
+    function isValidServiceArea(data) {
+      return data is map &&
+        data.size() > 0 &&
+        data.size() <= 30 &&
+        data.keys().hasAll(['name']) &&
+        isValidString(data.name, 1, 120) &&
+        (!('active' in data) || data.active is bool) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCourier(data) {
+      return data.keys().hasOnly([
+          'name', 'phone', 'email', 'vehicleType', 'vehicleName', 'plate',
+          'status', 'isOnline', 'lastLat', 'lastLng', 'lastSeenAt',
+          'balance', 'areaId', 'areaName', 'fcmToken', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'name', 'phone', 'email', 'vehicleType', 'vehicleName', 'plate',
+          'status', 'isOnline', 'balance', 'createdAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.phone, 1, 30) &&
+        isValidEmail(data.email) &&
+        data.vehicleType in ['MOTOR', 'CAR'] &&
+        isValidString(data.vehicleName, 1, 100) &&
+        isValidString(data.plate, 1, 30) &&
+        data.status in ['ACTIVE', 'SUSPENDED'] &&
+        data.isOnline is bool &&
+        isValidNullableNumber(data, 'lastLat', -90, 90) &&
+        isValidNullableNumber(data, 'lastLng', -180, 180) &&
+        isValidNullableTimestamp(data, 'lastSeenAt') &&
+        data.balance is int &&
+        data.balance >= -1000000000 &&
+        data.balance <= 1000000000 &&
+        isValidNullableString(data, 'areaId', 1, 128) &&
+        isValidNullableString(data, 'areaName', 1, 120) &&
+        isValidNullableString(data, 'fcmToken', 1, 512) &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCustomer(data) {
+      return data is map &&
+        data.size() > 0 &&
+        data.size() <= 30 &&
+        isValidNullableString(data, 'name', 0, 120) &&
+        isValidNullableString(data, 'waNumber', 1, 30) &&
+        isValidNullableString(data, 'phone', 1, 30) &&
+        isValidNullableString(data, 'address', 0, 500) &&
+        isValidNullableString(data, 'notes', 0, 1000) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidOrder(data) {
+      return data is map &&
+        data.size() > 0 &&
+        data.size() <= 50 &&
+        data.keys().hasAll(['code', 'status', 'createdAt']) &&
+        isValidString(data.code, 1, 64) &&
+        isValidString(data.status, 1, 40) &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'updatedAt') &&
+        isValidNullableTimestamp(data, 'completedAt') &&
+        isValidNullableString(data, 'courierId', 1, 128) &&
+        isValidNullableString(data, 'areaId', 1, 128) &&
+        isValidNullableString(data, 'customerWa', 1, 30) &&
+        isValidNullableNumber(data, 'fare', 0, 100000000) &&
+        isValidNullableNumber(data, 'commission', 0, 100000000) &&
+        isValidNullableNumber(data, 'shoppingTotal', 0, 100000000) &&
+        (!('photos' in data) || data.photos == null ||
+          (data.photos is list && data.photos.size() <= 20) ||
+          (data.photos is map && data.photos.size() <= 20)) &&
+        (!('items' in data) || data.items == null ||
+          (data.items is list && data.items.size() <= 100)) &&
+        (!('payment' in data) || data.payment == null ||
+          (data.payment is map && data.payment.size() <= 20) ||
+          isValidString(data.payment, 1, 40));
+    }
+
+    function isValidLedgerEntry(data) {
+      return data is map &&
+        data.size() > 0 &&
+        data.size() <= 25 &&
+        data.keys().hasAll(['courierId', 'amount', 'type', 'createdAt']) &&
+        isValidString(data.courierId, 1, 128) &&
+        data.amount is int &&
+        data.amount != 0 &&
+        data.amount >= -1000000000 &&
+        data.amount <= 1000000000 &&
+        isValidString(data.type, 1, 50) &&
+        data.createdAt is timestamp &&
+        isValidNullableString(data, 'note', 0, 500) &&
+        isValidNullableString(data, 'description', 0, 500) &&
+        isValidNullableString(data, 'orderId', 1, 128) &&
+        isValidNullableString(data, 'withdrawalId', 1, 128);
+    }
+
+    function isValidWithdrawal(data) {
+      return data.keys().hasOnly([
+          'courierId', 'courierName', 'amount', 'destination', 'status',
+          'transferProofUrl', 'note', 'createdAt', 'processedAt',
+          'processedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'courierId', 'courierName', 'amount', 'destination', 'status', 'createdAt'
+        ]) &&
+        isValidString(data.courierId, 1, 128) &&
+        isValidString(data.courierName, 1, 120) &&
+        data.amount is int &&
+        data.amount > 0 &&
+        data.amount <= 1000000000 &&
+        isValidString(data.destination, 1, 250) &&
+        data.status in ['REQUESTED', 'PAID', 'REJECTED'] &&
+        (!('transferProofUrl' in data) || data.transferProofUrl == null ||
+          data.transferProofUrl == '' || isValidUrl(data.transferProofUrl)) &&
+        isValidNullableString(data, 'note', 0, 500) &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'processedAt') &&
+        isValidNullableString(data, 'processedBy', 1, 128) &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Admins: self-read for login verification, active admins read all, OWNER-only writes.
+    match /admins/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isOwner() && isValidAdmin(request.resource.data);
+      allow update: if isOwner() &&
+        isValidAdmin(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isOwner();
+    }
+
+    // 2. Settings (e.g. settings/app): readable by active admins & active couriers, OWNER-only writes.
+    match /settings/{docId} {
+      allow read: if isAdmin() || isActiveCourier();
+      allow create: if isOwner() && isValidSettings(request.resource.data);
+      allow update: if isOwner() && isValidSettings(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    // 3. Service Areas: readable by active admins & active couriers, OPERATOR-only writes.
+    match /serviceAreas/{areaId} {
+      allow read: if isAdmin() || isActiveCourier();
+      allow create: if isOperator() && isValidServiceArea(request.resource.data);
+      allow update: if isOperator() &&
+        isValidServiceArea(request.resource.data) &&
+        (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isOperator();
+    }
+
+    // 4. Couriers: active admins read all; couriers read own doc.
+    //    Operators create/delete/update; Finance admins update balance only;
+    //    Active couriers may only update presence, GPS coordinates, and FCM token.
+    match /couriers/{uid} {
+      allow read: if isAdmin() || isSelf(uid);
+      allow create: if isOperator() && isValidCourier(request.resource.data);
+      allow update: if isValidCourier(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        (
+          isOperator() ||
+          (isAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt'])) ||
+          (isSelf(uid) &&
+            resource.data.status == 'ACTIVE' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'isOnline', 'lastLat', 'lastLng', 'lastSeenAt', 'fcmToken'
+            ]))
+        );
+      allow delete: if isOperator();
+    }
+
+    // 5. Customers: strictly admin-only (contains PII).
+    match /customers/{waNumber} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidCustomer(request.resource.data);
+      allow update: if isAdmin() &&
+        isValidCustomer(request.resource.data) &&
+        (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isAdmin();
+    }
+
+    // 6. Orders: active admins read/update; operators create/delete;
+    //    assigned active couriers read and update only execution/fulfillment fields.
+    match /orders/{orderId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.courierId == request.auth.uid);
+      allow create: if isOperator() && isValidOrder(request.resource.data);
+      allow update: if isValidOrder(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'code']) &&
+        (
+          isAdmin() ||
+          (isActiveCourier() &&
+            resource.data.courierId == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'payment', 'photos', 'items', 'shoppingTotal', 'updatedAt', 'completedAt'
+            ]))
+        );
+      allow delete: if isOperator();
+    }
+
+    // 7. Ledger: append-only immutable financial ledger.
+    match /ledger/{entryId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.courierId == request.auth.uid);
+      allow create: if isAdmin() && isValidLedgerEntry(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Withdrawals: active couriers create own REQUESTED withdrawals;
+    //    admins process updates; deletions permanently denied.
+    match /withdrawals/{withdrawalId} {
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.courierId == request.auth.uid);
+      allow create: if isActiveCourier() &&
+        isValidWithdrawal(request.resource.data) &&
+        request.resource.data.courierId == request.auth.uid &&
+        request.resource.data.status == 'REQUESTED' &&
+        (!('transferProofUrl' in request.resource.data) ||
+          request.resource.data.transferProofUrl == null ||
+          request.resource.data.transferProofUrl == '') &&
+        (!('processedAt' in request.resource.data) ||
+          request.resource.data.processedAt == null) &&
+        (!('processedBy' in request.resource.data) ||
+          request.resource.data.processedBy == null);
+      allow update: if isAdmin() &&
+        isValidWithdrawal(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'courierId', 'courierName', 'amount', 'destination', 'createdAt'
+        ]) &&
+        (resource.data.status == 'REQUESTED' ||
+          request.resource.data.status == resource.data.status);
+      allow delete: if false;
+    }
+
+    // 9. Default Deny: block all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

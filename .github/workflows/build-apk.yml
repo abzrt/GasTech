@@ -1,0 +1,117 @@
+name: Build & Release GasTech Kurir APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versi rilis (tanpa huruf v, contoh: 1.0.0)'
+        required: true
+        default: '1.0.0'
+      notes:
+        description: 'Catatan rilis untuk kurir'
+        required: false
+        default: 'Rilis GasTech Kurir Android'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/courier_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Determine release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW="${{ github.event.inputs.version }}"
+          else
+            RAW="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$RAW" >> "$GITHUB_OUTPUT"
+          echo "tag=v$RAW" >> "$GITHUB_OUTPUT"
+          echo "build_number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Android project & configure Firebase
+        shell: bash
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org id.my.gastech --project-name gastech_courier .
+          fi
+
+          # Salin google-services.json
+          cp google-services.json android/app/google-services.json
+
+          # Tambah Google Services plugin ke settings.gradle / settings.gradle.kts
+          if [ -f "android/settings.gradle.kts" ]; then
+            if ! grep -q "com.google.gms.google-services" android/settings.gradle.kts; then
+              sed -i '/id("org.jetbrains.kotlin.android")/a\    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
+            fi
+          elif [ -f "android/settings.gradle" ]; then
+            if ! grep -q "com.google.gms.google-services" android/settings.gradle; then
+              sed -i '/id "org.jetbrains.kotlin.android"/a\    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
+            fi
+          fi
+
+          # Aktifkan plugin + minSdk 23 di android/app/build.gradle(.kts)
+          if [ -f "android/app/build.gradle.kts" ]; then
+            if ! grep -q "com.google.gms.google-services" android/app/build.gradle.kts; then
+              sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
+            fi
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle.kts
+          elif [ -f "android/app/build.gradle" ]; then
+            if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+              sed -i '/id "dev.flutter.flutter-gradle-plugin"/a\    id "com.google.gms.google-services"' android/app/build.gradle
+            fi
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle
+          fi
+
+          # Nama aplikasi & izin Internet di AndroidManifest.xml
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/android:label="gastech_courier"/android:label="GasTech Kurir"/' "$MANIFEST"
+          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
+          fi
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.ver.outputs.version }}" \
+            --build-number="${{ steps.ver.outputs.build_number }}" \
+            --dart-define=GITHUB_REPO="${{ github.repository }}"
+
+          cp build/app/outputs/flutter-apk/app-release.apk "gastech-kurir-v${{ steps.ver.outputs.version }}.apk"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: GasTech Kurir ${{ steps.ver.outputs.tag }}
+          body: ${{ github.event.inputs.notes || 'Rilis GasTech Kurir Android. Unduh file APK di bawah atau tekan tombol Update di aplikasi.' }}
+          files: apps/courier_app/gastech-kurir-v${{ steps.ver.outputs.version }}.apk

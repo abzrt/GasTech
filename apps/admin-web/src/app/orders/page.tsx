@@ -1,0 +1,777 @@
+'use client';
+
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  Plus,
+  MessageCircle,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Trash2,
+} from 'lucide-react';
+import { AdminShell } from '@/components/AdminShell';
+import { useAuth } from '@/lib/auth';
+import { getFirebaseDb } from '@/lib/firebase';
+import {
+  calcCommission,
+  haversineKm,
+  normalizePhone,
+  parseLocation,
+  pointInPolygon,
+  rupiah,
+  ZONE_CLASS_LABEL,
+} from '@/lib/geo';
+import {
+  buildWaLink,
+  generateOrderCode,
+  generateUniqueCode,
+  SERVICE_LABEL,
+  settleOrderToCourier,
+  STATUS_LABEL,
+  waCompletedTemplate,
+  waCourierAssignedTemplate,
+  waQuoteTemplate,
+  type OrderDoc,
+  type OrderStatus,
+  type PaymentTiming,
+  type ServiceType,
+  type ShoppingItem,
+  type VehicleType,
+} from '@/lib/orders';
+import { DEFAULT_SETTINGS, type AppSettings, type ServiceAreaDoc } from '@/lib/seed';
+
+interface CourierItem {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleType: VehicleType;
+  vehicleName?: string;
+  plate?: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  isOnline: boolean;
+  balance: number;
+  areaId?: string | null;
+}
+
+export default function OrdersPage() {
+  const { user } = useAuth();
+  const [orders, setOrders] = useState<OrderDoc[]>([]);
+  const [couriers, setCouriers] = useState<CourierItem[]>([]);
+  const [areas, setAreas] = useState<ServiceAreaDoc[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+
+  const [showForm, setShowForm] = useState(false);
+  const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'>('ACTIVE');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
+
+  // Form Order Cepat
+  const [customerWa, setCustomerWa] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [serviceType, setServiceType] = useState<ServiceType>('RIDE');
+  const [vehicleType, setVehicleType] = useState<VehicleType>('MOTOR');
+  const [pickupAddress, setPickupAddress] = useState('');
+  const [pickupCoord, setPickupCoord] = useState('4.135, 117.665');
+  const [dropoffAddress, setDropoffAddress] = useState('');
+  const [dropoffCoord, setDropoffCoord] = useState('4.142, 117.672');
+  const [customFare, setCustomFare] = useState('');
+  const [paymentTiming, setPaymentTiming] = useState<PaymentTiming>('ON_DELIVERY');
+  const [courierId, setCourierId] = useState('');
+  const [note, setNote] = useState('');
+  const [items, setItems] = useState<ShoppingItem[]>([{ name: '', qty: 1, estPrice: 0 }]);
+
+  useEffect(() => {
+    const db = getFirebaseDb();
+    const u1 = onSnapshot(query(collection(db, 'orders'), orderBy('createdAt', 'desc')), (snap) =>
+      setOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrderDoc, 'id'>) }))),
+    );
+    const u2 = onSnapshot(collection(db, 'couriers'), (snap) =>
+      setCouriers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CourierItem, 'id'>) }))),
+    );
+    const u3 = onSnapshot(collection(db, 'serviceAreas'), (snap) =>
+      setAreas(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ServiceAreaDoc, 'id'>) }))),
+    );
+    const u4 = onSnapshot(doc(db, 'settings', 'app'), (snap) => {
+      if (snap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...(snap.data() as Partial<AppSettings>) });
+    });
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+    };
+  }, []);
+
+  function locatePoint(lat: number, lng: number) {
+    for (const a of areas) {
+      if (!a.active || !pointInPolygon(lat, lng, a.polygon ?? [])) continue;
+      const inCity = (a.zones ?? []).some((z) => pointInPolygon(lat, lng, z.polygon ?? []));
+      return { areaId: a.id, areaName: a.name, inCity };
+    }
+    return null;
+  }
+
+  const previewQuote = useMemo(() => {
+    const p = parseLocation(pickupCoord);
+    const d = parseLocation(dropoffCoord);
+    if (!p || !d || areas.length === 0) return null;
+    const pickup = locatePoint(p.lat, p.lng);
+    const dropoff = locatePoint(d.lat, d.lng);
+    if (!pickup || !dropoff) return { error: 'Titik jemput/tujuan di luar wilayah layanan.' };
+    if (pickup.areaId !== dropoff.areaId) {
+      return { error: `Order antar wilayah tidak dilayani (${pickup.areaName} → ${dropoff.areaName}).` };
+    }
+    const custom = Number(customFare || 0);
+    let zoneClass: 'CITY' | 'OUTSIDE' | 'CUSTOM' = 'CITY';
+    let fare = 0;
+    if (vehicleType === 'CAR') {
+      if (custom <= 0) return { error: 'Isi tarif mobil sesuai kesepakatan.' };
+      zoneClass = 'CUSTOM';
+      fare = custom;
+    } else {
+      zoneClass = pickup.inCity && dropoff.inCity ? 'CITY' : 'OUTSIDE';
+      fare = zoneClass === 'CITY' ? settings.tariffMotorCity : settings.tariffMotorOutside;
+      if (custom > 0) fare = custom;
+    }
+    const shoppingTotal =
+      serviceType === 'SHOP'
+        ? items.reduce((s, it) => s + Math.max(0, it.qty) * Math.max(0, it.estPrice), 0)
+        : 0;
+    const commission = calcCommission(fare, settings.commissionPercent);
+    const distanceKm = Math.round(haversineKm(p.lat, p.lng, d.lat, d.lng) * 10) / 10;
+    return {
+      pickupLat: p.lat,
+      pickupLng: p.lng,
+      dropoffLat: d.lat,
+      dropoffLng: d.lng,
+      areaId: pickup.areaId,
+      areaName: pickup.areaName,
+      zoneClass,
+      distanceKm,
+      fare,
+      shoppingTotal,
+      commission,
+      courierNet: fare - commission,
+    };
+  }, [pickupCoord, dropoffCoord, areas, vehicleType, customFare, settings, serviceType, items]);
+
+  const availableCouriers = useMemo(
+    () =>
+      couriers.filter(
+        (c) =>
+          c.status === 'ACTIVE' &&
+          c.vehicleType === vehicleType &&
+          c.balance >= settings.courierMinBalance,
+      ),
+    [couriers, vehicleType, settings.courierMinBalance],
+  );
+
+  async function onCreateOrder(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (!previewQuote || 'error' in previewQuote) {
+      return setError(previewQuote?.error ?? 'Pastikan lokasi dan wilayah layanan valid.');
+    }
+    const wa = normalizePhone(customerWa);
+    if (wa.length < 9) return setError('Nomor WhatsApp pelanggan tidak valid.');
+
+    setBusy(true);
+    try {
+      const db = getFirebaseDb();
+      const selectedCourier = couriers.find((c) => c.id === courierId) ?? null;
+      const totalAmount = previewQuote.fare + previewQuote.shoppingTotal;
+      const uniqueCode = paymentTiming === 'UPFRONT' ? generateUniqueCode() : 0;
+      const initialStatus: OrderStatus =
+        paymentTiming === 'UPFRONT'
+          ? 'WAITING_PAYMENT'
+          : selectedCourier
+            ? 'ACCEPTED'
+            : 'SEARCHING';
+
+      const cleanItems =
+        serviceType === 'SHOP'
+          ? items.filter((i) => i.name.trim() !== '').map((i) => ({ ...i, name: i.name.trim() }))
+          : [];
+
+      // Simpan / perbarui data pelanggan berdasarkan nomor WA
+      await setDoc(
+        doc(db, 'customers', wa),
+        {
+          waNumber: wa,
+          name: customerName.trim() || 'Pelanggan WA',
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      await addDoc(collection(db, 'orders'), {
+        code: generateOrderCode(),
+        serviceType,
+        vehicleType,
+        status: initialStatus,
+        pickupAddress: pickupAddress.trim(),
+        pickupLat: previewQuote.pickupLat,
+        pickupLng: previewQuote.pickupLng,
+        dropoffAddress: dropoffAddress.trim(),
+        dropoffLat: previewQuote.dropoffLat,
+        dropoffLng: previewQuote.dropoffLng,
+        distanceKm: previewQuote.distanceKm,
+        zoneClass: previewQuote.zoneClass,
+        fare: previewQuote.fare,
+        shoppingTotal: previewQuote.shoppingTotal,
+        commission: previewQuote.commission,
+        courierNet: previewQuote.courierNet,
+        note: note.trim() || null,
+        customerWa: wa,
+        customerName: customerName.trim() || 'Pelanggan',
+        courierId: selectedCourier?.id ?? null,
+        courierName: selectedCourier?.name ?? null,
+        areaId: previewQuote.areaId,
+        areaName: previewQuote.areaName,
+        payment: {
+          timing: paymentTiming,
+          method: paymentTiming === 'UPFRONT' ? 'QRIS' : null,
+          amount: totalAmount,
+          uniqueCode,
+          status: 'PENDING',
+          markedBy: null,
+          paidAt: null,
+          flagged: false,
+          flagNote: null,
+        },
+        items: cleanItems,
+        settled: false,
+        createdBy: user?.uid ?? 'admin',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        completedAt: null,
+      });
+
+      setShowForm(false);
+      setCustomerWa('');
+      setCustomerName('');
+      setPickupAddress('');
+      setDropoffAddress('');
+      setCustomFare('');
+      setCourierId('');
+      setNote('');
+      setItems([{ name: '', qty: 1, estPrice: 0 }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat order');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function assignCourier(order: OrderDoc, newCourierId: string) {
+    const c = couriers.find((x) => x.id === newCourierId);
+    const nextStatus: OrderStatus =
+      order.status === 'WAITING_PAYMENT'
+        ? 'WAITING_PAYMENT'
+        : c
+          ? 'ACCEPTED'
+          : 'SEARCHING';
+    await updateDoc(doc(getFirebaseDb(), 'orders', order.id), {
+      courierId: c?.id ?? null,
+      courierName: c?.name ?? null,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async function confirmUpfrontQris(order: OrderDoc) {
+    await updateDoc(doc(getFirebaseDb(), 'orders', order.id), {
+      status: order.courierId ? 'ACCEPTED' : 'SEARCHING',
+      payment: {
+        ...order.payment,
+        method: 'QRIS',
+        status: 'PAID',
+        markedBy: `admin:${user?.uid ?? ''}`,
+        paidAt: serverTimestamp(),
+      },
+      updatedAt: serverTimestamp(),
+    });
+    setActionMsg(`Pembayaran QRIS awal ${order.code} ditandai LUNAS.`);
+  }
+
+  async function onSettle(order: OrderDoc) {
+    try {
+      await settleOrderToCourier(order.id);
+      setActionMsg(`Saldo kurir untuk ${order.code} berhasil dicatat ke ledger.`);
+    } catch (err) {
+      setActionMsg(err instanceof Error ? err.message : 'Gagal mencatat saldo');
+    }
+  }
+
+  async function cancelOrder(order: OrderDoc) {
+    await updateDoc(doc(getFirebaseDb(), 'orders', order.id), {
+      status: 'CANCELLED',
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  const filteredOrders = orders.filter((o) => {
+    if (filter === 'ALL') return true;
+    if (filter === 'COMPLETED') return o.status === 'COMPLETED';
+    if (filter === 'CANCELLED') return o.status === 'CANCELLED';
+    return o.status !== 'COMPLETED' && o.status !== 'CANCELLED';
+  });
+
+  return (
+    <AdminShell>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#111111]">Order WhatsApp</h1>
+          <p className="text-sm text-zinc-500">
+            Input order cepat dari WA, kirim template pesan, dispatch kurir, dan pantau status realtime.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm((v) => !v)}
+          className="flex items-center gap-2 rounded-lg bg-[#d32f2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b71c1c]"
+        >
+          <Plus className="h-4 w-4" />
+          Order Cepat Baru
+        </button>
+      </div>
+
+      {actionMsg && (
+        <div className="mb-4 flex items-center justify-between rounded-lg bg-zinc-900 px-4 py-2.5 text-xs text-white">
+          <span>{actionMsg}</span>
+          <button onClick={() => setActionMsg('')} className="text-zinc-400 hover:text-white">
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {showForm && (
+        <form
+          onSubmit={onCreateOrder}
+          className="mb-6 space-y-4 rounded-xl border border-zinc-200 bg-white p-5"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-[#111111]">Form Order Cepat (dari WA)</h2>
+            <span className="text-xs text-zinc-500">Tarif motor otomatis sesuai zona</span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <input
+              required
+              placeholder="No WA Pelanggan (0812...) *"
+              value={customerWa}
+              onChange={(e) => setCustomerWa(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <input
+              placeholder="Nama Pelanggan"
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+            <select
+              value={serviceType}
+              onChange={(e) => {
+                const v = e.target.value as ServiceType;
+                setServiceType(v);
+                if (v === 'SHOP') setVehicleType('MOTOR');
+              }}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="RIDE">Ojek / Antar Orang</option>
+              <option value="SEND">Kirim Barang</option>
+              <option value="SHOP">Titip Beli (Makanan/Barang)</option>
+            </select>
+            <select
+              value={vehicleType}
+              onChange={(e) => setVehicleType(e.target.value as VehicleType)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="MOTOR">Motor (Rp10rb / Rp15rb)</option>
+              <option value="CAR">Mobil (Custom)</option>
+            </select>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-2 rounded-lg bg-zinc-50 p-3">
+              <div className="text-xs font-semibold text-zinc-700">Titik Jemput</div>
+              <input
+                required
+                placeholder="Alamat / patokan jemput *"
+                value={pickupAddress}
+                onChange={(e) => setPickupAddress(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+              />
+              <input
+                required
+                placeholder="Koordinat atau link Google Maps dari WA *"
+                value={pickupCoord}
+                onChange={(e) => setPickupCoord(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="space-y-2 rounded-lg bg-zinc-50 p-3">
+              <div className="text-xs font-semibold text-zinc-700">Titik Tujuan</div>
+              <input
+                required
+                placeholder="Alamat / patokan tujuan *"
+                value={dropoffAddress}
+                onChange={(e) => setDropoffAddress(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+              />
+              <input
+                required
+                placeholder="Koordinat atau link Google Maps dari WA *"
+                value={dropoffCoord}
+                onChange={(e) => setDropoffCoord(e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          {serviceType === 'SHOP' && (
+            <div className="space-y-2 rounded-lg border border-zinc-200 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-zinc-700">Daftar Belanja (Titip Beli)</span>
+                <button
+                  type="button"
+                  onClick={() => setItems([...items, { name: '', qty: 1, estPrice: 0 }])}
+                  className="text-xs font-semibold text-[#d32f2f]"
+                >
+                  + Tambah Item
+                </button>
+              </div>
+              {items.map((it, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2">
+                  <input
+                    placeholder="Nama makanan/barang"
+                    value={it.name}
+                    onChange={(e) => {
+                      const next = [...items];
+                      next[idx] = { ...it, name: e.target.value };
+                      setItems(next);
+                    }}
+                    className="col-span-6 rounded border border-zinc-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="Qty"
+                    value={it.qty}
+                    onChange={(e) => {
+                      const next = [...items];
+                      next[idx] = { ...it, qty: Number(e.target.value) };
+                      setItems(next);
+                    }}
+                    className="col-span-2 rounded border border-zinc-300 px-2 py-1.5 text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="Est. harga"
+                    value={it.estPrice || ''}
+                    onChange={(e) => {
+                      const next = [...items];
+                      next[idx] = { ...it, estPrice: Number(e.target.value) };
+                      setItems(next);
+                    }}
+                    className="col-span-3 rounded border border-zinc-300 px-2 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                    className="col-span-1 flex items-center justify-center text-zinc-400 hover:text-[#d32f2f]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <select
+              value={paymentTiming}
+              onChange={(e) => setPaymentTiming(e.target.value as PaymentTiming)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="ON_DELIVERY">Bayar Belakangan (QRIS / Cash)</option>
+              <option value="UPFRONT">Bayar di Awal (QRIS)</option>
+            </select>
+
+            <input
+              type="number"
+              min={0}
+              required={vehicleType === 'CAR'}
+              placeholder={vehicleType === 'CAR' ? 'Tarif Mobil Custom *' : 'Override Ongkos (opsional)'}
+              value={customFare}
+              onChange={(e) => setCustomFare(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+
+            <select
+              value={courierId}
+              onChange={(e) => setCourierId(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            >
+              <option value="">-- Pilih Kurir (atau nanti) --</option>
+              {availableCouriers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.isOnline ? '🟢 ' : '⚪ '}
+                  {c.name} ({c.plate || '-'})
+                </option>
+              ))}
+            </select>
+
+            <input
+              placeholder="Catatan tambahan (opsional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          {previewQuote && !('error' in previewQuote) ? (
+            <div className="flex flex-wrap items-center gap-4 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white">
+              <span>
+                Wilayah: <strong>{previewQuote.areaName}</strong> ({ZONE_CLASS_LABEL[previewQuote.zoneClass]})
+              </span>
+              <span>
+                Ongkos: <strong className="text-red-400">{rupiah(previewQuote.fare)}</strong>
+              </span>
+              {previewQuote.shoppingTotal > 0 && (
+                <span>
+                  Belanja: <strong>{rupiah(previewQuote.shoppingTotal)}</strong>
+                </span>
+              )}
+              <span>
+                Komisi {settings.commissionPercent}%: <strong>{rupiah(previewQuote.commission)}</strong>
+              </span>
+              <span>
+                Bersih Kurir: <strong>{rupiah(previewQuote.courierNet)}</strong>
+              </span>
+            </div>
+          ) : previewQuote && 'error' in previewQuote ? (
+            <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#d32f2f]">
+              {previewQuote.error}
+            </div>
+          ) : null}
+
+          {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#d32f2f]">{error}</div>}
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-[#d32f2f] px-5 py-2 text-sm font-semibold text-white hover:bg-[#b71c1c] disabled:opacity-60"
+            >
+              {busy ? 'Menyimpan...' : 'Buat Order'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-lg border border-zinc-300 px-4 py-2 text-sm"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter tab */}
+      <div className="mb-4 flex gap-2">
+        {(
+          [
+            ['ACTIVE', 'Aktif'],
+            ['COMPLETED', 'Selesai'],
+            ['CANCELLED', 'Batal'],
+            ['ALL', 'Semua'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setFilter(key)}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+              filter === key
+                ? 'bg-[#111111] text-white'
+                : 'border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Daftar Order Realtime */}
+      <div className="space-y-3">
+        {filteredOrders.length === 0 && (
+          <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-400">
+            Belum ada order pada kategori ini.
+          </div>
+        )}
+        {filteredOrders.map((o) => {
+          const assignedCourier = couriers.find((c) => c.id === o.courierId);
+          const isPaid = o.payment?.status === 'PAID';
+          const markedByCourier = o.payment?.markedBy?.startsWith('courier:');
+
+          return (
+            <div key={o.id} className="rounded-xl border border-zinc-200 bg-white p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#111111]">{o.code}</span>
+                    <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      {STATUS_LABEL[o.status] ?? o.status}
+                    </span>
+                    <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+                      {SERVICE_LABEL[o.serviceType]} • {o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {isPaid
+                        ? `LUNAS (${o.payment.method})`
+                        : o.payment.timing === 'UPFRONT'
+                          ? `Menunggu QRIS Awal (+${o.payment.uniqueCode})`
+                          : 'Bayar Belakangan'}
+                    </span>
+                    {markedByCourier && !o.settled && (
+                      <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-[#d32f2f]">
+                        Kurir menandai SUDAH BAYAR!
+                      </span>
+                    )}
+                    {o.payment?.flagged && (
+                      <span className="flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                        <AlertTriangle className="h-3 w-3" /> Bermasalah
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-2 text-sm text-zinc-800">
+                    <strong>{o.customerName}</strong> ({o.customerWa}) • {o.areaName}
+                  </div>
+                  <div className="mt-1 text-xs text-zinc-600">
+                    Jemput: <strong>{o.pickupAddress}</strong> → Tujuan:{' '}
+                    <strong>{o.dropoffAddress}</strong>
+                  </div>
+                  {o.items && o.items.length > 0 && (
+                    <div className="mt-1 text-xs text-zinc-500">
+                      Belanja: {o.items.map((i) => `${i.name} x${i.qty}`).join(', ')} (
+                      {rupiah(o.shoppingTotal)})
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-right">
+                  <div className="text-lg font-bold text-[#d32f2f]">
+                    {rupiah(o.payment?.amount ?? o.fare)}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Ongkos {rupiah(o.fare)} • Komisi {rupiah(o.commission)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Aksi cepat: Dispatch, Template WA, Pembayaran */}
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">
+                {o.status !== 'COMPLETED' && o.status !== 'CANCELLED' && (
+                  <select
+                    value={o.courierId ?? ''}
+                    onChange={(e) => void assignCourier(o, e.target.value)}
+                    className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">-- Assign Kurir --</option>
+                    {couriers
+                      .filter((c) => c.status === 'ACTIVE' && c.vehicleType === o.vehicleType)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.isOnline ? '🟢 ' : '⚪ '}
+                          {c.name} ({c.plate || '-'})
+                        </option>
+                      ))}
+                  </select>
+                )}
+
+                <a
+                  href={buildWaLink(o.customerWa, waQuoteTemplate(o))}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-green-600 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> WA Tarif
+                </a>
+
+                {assignedCourier && (
+                  <a
+                    href={buildWaLink(o.customerWa, waCourierAssignedTemplate(o, assignedCourier))}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-green-600 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> WA Info Kurir
+                  </a>
+                )}
+
+                {o.status === 'COMPLETED' && (
+                  <a
+                    href={buildWaLink(o.customerWa, waCompletedTemplate(o))}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-green-600 px-2.5 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> WA Selesai
+                  </a>
+                )}
+
+                {o.payment?.timing === 'UPFRONT' && !isPaid && o.status !== 'CANCELLED' && (
+                  <button
+                    onClick={() => void confirmUpfrontQris(o)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Tandai Lunas QRIS
+                  </button>
+                )}
+
+                {isPaid && o.courierId && !o.settled && o.status === 'COMPLETED' && (
+                  <button
+                    onClick={() => void onSettle(o)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#d32f2f] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#b71c1c]"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Catat Saldo Kurir (2%)
+                  </button>
+                )}
+
+                {o.settled && (
+                  <span className="text-xs font-medium text-green-700">✓ Saldo kurir tercatat</span>
+                )}
+
+                {o.status !== 'COMPLETED' && o.status !== 'CANCELLED' && (
+                  <button
+                    onClick={() => void cancelOrder(o)}
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-red-50 hover:text-[#d32f2f]"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Batalkan
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </AdminShell>
+  );
+}
