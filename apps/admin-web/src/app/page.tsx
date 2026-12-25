@@ -90,7 +90,7 @@ export default function LandingPage() {
             <input
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Masukkan kode order (GT-261225-...)"
+              placeholder="Masukkan kode order (contoh: GT-4821)"
               className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-9 pr-3 text-sm text-white outline-none focus:border-[#d32f2f]"
             />
           </div>

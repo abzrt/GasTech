@@ -19,12 +19,8 @@ function normalizeWa(raw: string): string {
 }
 
 function generateOrderCode(): string {
-  const now = new Date();
-  const y = String(now.getFullYear()).slice(-2);
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
   const rand = Math.floor(1000 + Math.random() * 9000);
-  return `GT-${y}${m}${d}-${rand}`;
+  return `GT-${rand}`;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
