@@ -112,6 +112,37 @@ export function drawGlowingRoute(layer: L.LayerGroup, points: [number, number][]
   }).addTo(layer);
 }
 
+const markerAnimFrames = new WeakMap<L.Marker, number>();
+
+/** Animasi perpindahan marker kurir secara halus (smooth glide) tanpa lompat. */
+export function animateMarkerTo(
+  marker: L.Marker,
+  to: [number, number],
+  durationMs = 1200,
+): void {
+  const prevFrame = markerAnimFrames.get(marker);
+  if (prevFrame !== undefined) cancelAnimationFrame(prevFrame);
+
+  const start = marker.getLatLng();
+  const dLat = to[0] - start.lat;
+  const dLng = to[1] - start.lng;
+  if (Math.abs(dLat) < 1e-7 && Math.abs(dLng) < 1e-7) return;
+
+  const startTime = performance.now();
+  const step = (now: number) => {
+    const t = Math.min(1, (now - startTime) / durationMs);
+    // Ease-out cubic
+    const ease = 1 - Math.pow(1 - t, 3);
+    marker.setLatLng([start.lat + dLat * ease, start.lng + dLng * ease]);
+    if (t < 1) {
+      markerAnimFrames.set(marker, requestAnimationFrame(step));
+    } else {
+      markerAnimFrames.delete(marker);
+    }
+  };
+  markerAnimFrames.set(marker, requestAnimationFrame(step));
+}
+
 /** Pin modern bergaya teardrop dengan efek pulse & label mengambang gelap. */
 export function createGlowingPinIcon(opts: {
   color: '#22c55e' | '#ef4444';

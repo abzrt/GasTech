@@ -554,8 +554,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final LocationSettings locationSettings = defaultTargetPlatform == TargetPlatform.android
           ? AndroidSettings(
               accuracy: LocationAccuracy.high,
-              distanceFilter: 15,
-              intervalDuration: const Duration(seconds: 10),
+              distanceFilter: 5,
+              intervalDuration: const Duration(seconds: 4),
               foregroundNotificationConfig: const ForegroundNotificationConfig(
                 notificationTitle: 'GasTech Kurir Aktif',
                 notificationText: 'GPS & pencarian order berjalan di latar belakang',
@@ -564,7 +564,7 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           : const LocationSettings(
               accuracy: LocationAccuracy.high,
-              distanceFilter: 15,
+              distanceFilter: 5,
             );
 
       _gpsSub = Geolocator.getPositionStream(

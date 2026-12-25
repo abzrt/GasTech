@@ -5,6 +5,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Bike, CheckCircle2, Crosshair } from 'lucide-react';
 import {
+  animateMarkerTo,
   attachBaseMapLayers,
   createGlowingPinIcon,
   drawGlowingRoute,
@@ -50,7 +51,9 @@ export function TrackMiniMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const trailLayerRef = useRef<L.LayerGroup | null>(null);
   const extraLayerRef = useRef<L.LayerGroup | null>(null);
+  const trailPointsRef = useRef<[number, number][]>([]);
 
   const hasPhoto =
     typeof courierPhotoUrl === 'string' &&
@@ -66,7 +69,9 @@ export function TrackMiniMap({
     attachBaseMapLayers(map, 'Gelap');
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+    trailLayerRef.current = L.layerGroup().addTo(map);
     extraLayerRef.current = L.layerGroup().addTo(map);
+    trailPointsRef.current = [[lat, lng]];
 
     const avatarHtml = hasPhoto
       ? `<img src="${courierPhotoUrl}" style="width:24px;height:24px;border-radius:999px;object-fit:cover;border:2px solid #d32f2f;" />`
@@ -88,14 +93,27 @@ export function TrackMiniMap({
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
+      trailLayerRef.current = null;
       extraLayerRef.current = null;
+      trailPointsRef.current = [];
     };
   }, []);
 
+  // Animasikan perpindahan marker kurir secara halus + gambar jejak menyala
   useEffect(() => {
     if (!mapRef.current || !markerRef.current) return;
-    markerRef.current.setLatLng([lat, lng]);
-    mapRef.current.panTo([lat, lng], { animate: true });
+    animateMarkerTo(markerRef.current, [lat, lng], 1200);
+    mapRef.current.panTo([lat, lng], { animate: true, duration: 0.9 });
+
+    const prev = trailPointsRef.current;
+    const last = prev[prev.length - 1];
+    if (!last || Math.abs(last[0] - lat) > 0.00003 || Math.abs(last[1] - lng) > 0.00003) {
+      trailPointsRef.current = [...prev, [lat, lng] as [number, number]].slice(-50);
+    }
+    if (trailLayerRef.current && trailPointsRef.current.length >= 2) {
+      trailLayerRef.current.clearLayers();
+      drawGlowingRoute(trailLayerRef.current, trailPointsRef.current);
+    }
   }, [lat, lng]);
 
   useEffect(() => {

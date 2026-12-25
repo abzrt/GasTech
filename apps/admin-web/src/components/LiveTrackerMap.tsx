@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { CheckCircle2, Crosshair } from 'lucide-react';
+import { CheckCircle2, Crosshair, Navigation } from 'lucide-react';
 import {
+  animateMarkerTo,
   attachBaseMapLayers,
   createGlowingPinIcon,
   drawGlowingRoute,
@@ -37,10 +38,16 @@ export function LiveTrackerMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const trailLayerRef = useRef<L.LayerGroup | null>(null);
+  const orderPinLayerRef = useRef<L.LayerGroup | null>(null);
   const courierLayerRef = useRef<L.LayerGroup | null>(null);
   const placeLayerRef = useRef<L.LayerGroup | null>(null);
+  const courierMarkersRef = useRef<Map<string, L.Marker>>(new Map());
+  const courierTrailsRef = useRef<Map<string, [number, number][]>>(new Map());
   const onClickRef = useRef(onMapClick);
   const pickModeRef = useRef(pickMode);
+
+  const [followCourierId, setFollowCourierId] = useState<string | null>(null);
 
   onClickRef.current = onMapClick;
   pickModeRef.current = pickMode;
@@ -56,6 +63,8 @@ export function LiveTrackerMap({
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
     routeLayerRef.current = L.layerGroup().addTo(map);
+    trailLayerRef.current = L.layerGroup().addTo(map);
+    orderPinLayerRef.current = L.layerGroup().addTo(map);
     placeLayerRef.current = L.layerGroup().addTo(map);
     courierLayerRef.current = L.layerGroup().addTo(map);
     map.on('click', (e: L.LeafletMouseEvent) => {
@@ -72,24 +81,26 @@ export function LiveTrackerMap({
       map.remove();
       mapRef.current = null;
       routeLayerRef.current = null;
+      trailLayerRef.current = null;
+      orderPinLayerRef.current = null;
       courierLayerRef.current = null;
       placeLayerRef.current = null;
+      courierMarkersRef.current.clear();
+      courierTrailsRef.current.clear();
     };
   }, []);
 
-  // Render kurir & order aktif dengan rute jalan menyala + pin hijau/merah pulse
+  // Render pin order aktif & rute jalan raya menyala oranye-emas
   useEffect(() => {
-    const layer = courierLayerRef.current;
+    const orderLayer = orderPinLayerRef.current;
     const routeLayer = routeLayerRef.current;
-    if (!layer || !routeLayer) return;
-    layer.clearLayers();
+    if (!orderLayer || !routeLayer) return;
+    orderLayer.clearLayers();
     routeLayer.clearLayers();
 
     let cancelled = false;
-    const orderByCourier = new Map<string, OrderDoc>();
-    for (const o of activeOrders) {
-      if (o.courierId) orderByCourier.set(o.courierId, o);
-    }
+    const courierById = new Map<string, TrackerCourier>();
+    for (const c of couriers) courierById.set(c.id, c);
 
     for (const o of activeOrders) {
       if (
@@ -105,15 +116,16 @@ export function LiveTrackerMap({
           zIndexOffset: 300,
         })
           .bindPopup(`<b>Jemput (${o.code})</b><br/>${o.pickupAddress}`)
-          .addTo(layer);
+          .addTo(orderLayer);
 
         L.marker([o.dropoffLat, o.dropoffLng], {
           icon: createGlowingPinIcon({ color: '#ef4444', label: dropoffShort }),
           zIndexOffset: 300,
         })
           .bindPopup(`<b>Tujuan (${o.code})</b><br/>${o.dropoffAddress}`)
-          .addTo(layer);
+          .addTo(orderLayer);
 
+        // Rute utama jemput -> tujuan
         void fetchRoadRoute([o.pickupLat, o.pickupLng], [o.dropoffLat, o.dropoffLng]).then(
           (pts) => {
             if (!cancelled && routeLayerRef.current) {
@@ -121,11 +133,50 @@ export function LiveTrackerMap({
             }
           },
         );
+
+        // Jika kurir sedang menuju jemput, gambar juga rute jalan dari posisi kurir ke jemput
+        if (o.courierId && o.status === 'ACCEPTED') {
+          const assigned = courierById.get(o.courierId);
+          if (
+            assigned &&
+            typeof assigned.lastLat === 'number' &&
+            typeof assigned.lastLng === 'number'
+          ) {
+            void fetchRoadRoute([assigned.lastLat, assigned.lastLng], [o.pickupLat, o.pickupLng]).then(
+              (pts) => {
+                if (!cancelled && routeLayerRef.current) {
+                  drawGlowingRoute(routeLayerRef.current, pts);
+                }
+              },
+            );
+          }
+        }
       }
     }
 
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrders, couriers]);
+
+  // Render & animasikan pergerakan kurir secara halus (smooth glide) + jejak menyala realtime
+  useEffect(() => {
+    const layer = courierLayerRef.current;
+    const trailLayer = trailLayerRef.current;
+    if (!layer || !trailLayer) return;
+
+    const orderByCourier = new Map<string, OrderDoc>();
+    for (const o of activeOrders) {
+      if (o.courierId) orderByCourier.set(o.courierId, o);
+    }
+
+    const activeIds = new Set<string>();
+    trailLayer.clearLayers();
+
     for (const c of couriers) {
       if (typeof c.lastLat !== 'number' || typeof c.lastLng !== 'number') continue;
+      activeIds.add(c.id);
+
       const activeOrder = orderByCourier.get(c.id);
       const badgeColor = activeOrder ? '#d32f2f' : c.isOnline ? '#16a34a' : '#71717a';
       const emoji = c.vehicleType === 'CAR' ? '🚗' : '🛵';
@@ -161,13 +212,49 @@ export function LiveTrackerMap({
         </div>
       `;
 
-      L.marker([c.lastLat, c.lastLng], { icon, zIndexOffset: 600 }).bindPopup(popupHtml).addTo(layer);
+      // Simpan jejak pergerakan kurir online (trail menyala)
+      const prevTrail = courierTrailsRef.current.get(c.id) ?? [];
+      const lastPt = prevTrail[prevTrail.length - 1];
+      if (
+        !lastPt ||
+        Math.abs(lastPt[0] - c.lastLat) > 0.00003 ||
+        Math.abs(lastPt[1] - c.lastLng) > 0.00003
+      ) {
+        const nextTrail = [...prevTrail, [c.lastLat, c.lastLng] as [number, number]].slice(-40);
+        courierTrailsRef.current.set(c.id, nextTrail);
+      }
+      const currentTrail = courierTrailsRef.current.get(c.id) ?? [];
+      if (c.isOnline && currentTrail.length >= 2) {
+        drawGlowingRoute(trailLayer, currentTrail);
+      }
+
+      const existing = courierMarkersRef.current.get(c.id);
+      if (existing) {
+        existing.setIcon(icon);
+        existing.setPopupContent(popupHtml);
+        animateMarkerTo(existing, [c.lastLat, c.lastLng], 1200);
+      } else {
+        const marker = L.marker([c.lastLat, c.lastLng], { icon, zIndexOffset: 600 })
+          .bindPopup(popupHtml)
+          .on('click', () => setFollowCourierId(c.id))
+          .addTo(layer);
+        courierMarkersRef.current.set(c.id, marker);
+      }
+
+      if (followCourierId === c.id && mapRef.current) {
+        mapRef.current.panTo([c.lastLat, c.lastLng], { animate: true, duration: 0.9 });
+      }
     }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [couriers, activeOrders]);
+    // Bersihkan marker kurir yang sudah tidak ada
+    for (const [id, marker] of courierMarkersRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        layer.removeLayer(marker);
+        courierMarkersRef.current.delete(id);
+        courierTrailsRef.current.delete(id);
+      }
+    }
+  }, [couriers, activeOrders, followCourierId]);
 
   // Render daftar tempat / toko / tempat makan (POI)
   useEffect(() => {
@@ -205,6 +292,7 @@ export function LiveTrackerMap({
 
   useEffect(() => {
     if (!focusPoint || !mapRef.current) return;
+    setFollowCourierId(null);
     mapRef.current.flyTo([focusPoint.lat, focusPoint.lng], focusPoint.zoom ?? 15, {
       duration: 0.7,
     });
@@ -216,8 +304,10 @@ export function LiveTrackerMap({
       (c) => c.isOnline && typeof c.lastLat === 'number' && typeof c.lastLng === 'number',
     );
     if (firstGps) {
-      mapRef.current.flyTo([firstGps.lastLat!, firstGps.lastLng!], 14, { duration: 0.7 });
+      setFollowCourierId(firstGps.id);
+      mapRef.current.flyTo([firstGps.lastLat!, firstGps.lastLng!], 15, { duration: 0.7 });
     } else {
+      setFollowCourierId(null);
       mapRef.current.flyTo(NUNUKAN_CENTER, 13, { duration: 0.7 });
     }
   }
@@ -225,6 +315,9 @@ export function LiveTrackerMap({
   const onlineCount = couriers.filter((c) => c.isOnline).length;
   const arrivedOrder = activeOrders.find((o) => o.status === 'ARRIVED');
   const primaryOrder = activeOrders[0];
+  const followedCourier = followCourierId
+    ? couriers.find((c) => c.id === followCourierId)
+    : null;
 
   return (
     <div className="gastech-dark-map relative overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1117] shadow-xl">
@@ -234,23 +327,40 @@ export function LiveTrackerMap({
       />
 
       {/* HUD Kiri Atas — Status Pengiriman Realtime */}
-      <div className="pointer-events-none absolute left-3 top-3 z-[400] max-w-[260px] rounded-xl border border-white/15 bg-zinc-950/75 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-md">
-        <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-          Status Live Tracker
+      <div className="absolute left-3 top-3 z-[400] flex flex-col gap-2">
+        <div className="pointer-events-none max-w-[260px] rounded-xl border border-white/15 bg-zinc-950/75 px-3.5 py-2.5 text-white shadow-lg backdrop-blur-md">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+            Status Live Tracker
+          </div>
+          <div className="mt-0.5 text-xs font-bold text-white">
+            {primaryOrder
+              ? `${primaryOrder.code} • ${STATUS_LABEL[primaryOrder.status] ?? primaryOrder.status}`
+              : `${onlineCount} Kurir Online • ${activeOrders.length} Order Aktif`}
+          </div>
         </div>
-        <div className="mt-0.5 text-xs font-bold text-white">
-          {primaryOrder
-            ? `${primaryOrder.code} • ${STATUS_LABEL[primaryOrder.status] ?? primaryOrder.status}`
-            : `${onlineCount} Kurir Online • ${activeOrders.length} Order Aktif`}
-        </div>
+
+        {followedCourier && (
+          <button
+            type="button"
+            onClick={() => setFollowCourierId(null)}
+            className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 text-[11px] font-bold text-amber-200 shadow backdrop-blur-md hover:bg-amber-500/30"
+          >
+            <Navigation className="h-3 w-3" />
+            Mengikuti {followedCourier.name} • Klik untuk berhenti
+          </button>
+        )}
       </div>
 
-      {/* Tombol Fokus Ulang di Kanan Bawah (di atas Zoom) */}
+      {/* Tombol Fokus Ulang & Ikuti Kurir di Kanan Bawah (di atas Zoom) */}
       <button
         type="button"
         onClick={handleRecenter}
-        title="Fokus ke Kurir / Nunukan"
-        className="absolute bottom-[92px] right-[10px] z-[400] flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-zinc-950/85 text-white shadow-lg backdrop-blur-md hover:bg-zinc-800"
+        title="Ikuti Kurir Online"
+        className={`absolute bottom-[92px] right-[10px] z-[400] flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border shadow-lg backdrop-blur-md transition ${
+          followCourierId
+            ? 'border-amber-400 bg-amber-500/30 text-amber-200'
+            : 'border-white/15 bg-zinc-950/85 text-white hover:bg-zinc-800'
+        }`}
       >
         <Crosshair className="h-4 w-4" />
       </button>
