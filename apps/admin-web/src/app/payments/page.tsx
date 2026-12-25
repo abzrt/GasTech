@@ -10,9 +10,10 @@ import {
   serverTimestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Download, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
 import { getFirebaseDb } from '@/lib/firebase';
 import { rupiah } from '@/lib/geo';
 import { settleOrderToCourier, type OrderDoc } from '@/lib/orders';
@@ -77,12 +78,38 @@ export default function PaymentsPage() {
 
   return (
     <AdminShell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#111111]">Pembayaran Realtime</h1>
-        <p className="text-sm text-zinc-500">
-          Pantau konfirmasi &ldquo;Sudah Bayar&rdquo; dari kurir (QRIS/Cash), verifikasi QRIS awal,
-          dan catat saldo kurir (komisi 2%).
-        </p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#111111]">Pembayaran Realtime</h1>
+          <p className="text-sm text-zinc-500">
+            Pantau konfirmasi &ldquo;Sudah Bayar&rdquo; dari kurir (QRIS/Cash), verifikasi QRIS awal,
+            dan catat saldo kurir (komisi 2%).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(
+              `gastech-pembayaran-${new Date().toISOString().slice(0, 10)}.csv`,
+              ['Kode', 'Pelanggan', 'Kurir', 'Layanan', 'Opsi', 'Metode', 'Nominal', 'Komisi', 'Status', 'Ledger'],
+              orders.map((o) => [
+                o.code,
+                o.customerName,
+                o.courierName ?? '-',
+                o.serviceType,
+                o.payment?.timing,
+                o.payment?.method ?? '-',
+                o.payment?.amount ?? o.fare,
+                o.commission,
+                o.payment?.status,
+                o.settled ? 'Tercatat' : 'Belum',
+              ]),
+            )
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50"
+        >
+          <Download className="h-3.5 w-3.5" /> Export Excel (CSV)
+        </button>
       </div>
 
       {msg && (

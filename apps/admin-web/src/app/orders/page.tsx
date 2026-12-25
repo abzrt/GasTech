@@ -39,6 +39,7 @@ import {
   SERVICE_LABEL,
   settleOrderToCourier,
   STATUS_LABEL,
+  syncPublicTracking,
   waCompletedTemplate,
   waCourierAssignedTemplate,
   waQuoteTemplate,
@@ -69,6 +70,7 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<OrderDoc[]>([]);
   const [couriers, setCouriers] = useState<CourierItem[]>([]);
   const [areas, setAreas] = useState<ServiceAreaDoc[]>([]);
+  const [places, setPlaces] = useState<{ id: string; name: string; lat: number; lng: number; address?: string }[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   const [showForm, setShowForm] = useState(false);
@@ -107,11 +109,20 @@ export default function OrdersPage() {
     const u4 = onSnapshot(doc(db, 'settings', 'app'), (snap) => {
       if (snap.exists()) setSettings({ ...DEFAULT_SETTINGS, ...(snap.data() as Partial<AppSettings>) });
     });
+    const u5 = onSnapshot(collection(db, 'places'), (snap) =>
+      setPlaces(
+        snap.docs.map((d) => {
+          const x = d.data();
+          return { id: d.id, name: String(x.name ?? ''), lat: Number(x.lat), lng: Number(x.lng), address: x.address };
+        }),
+      ),
+    );
     return () => {
       u1();
       u2();
       u3();
       u4();
+      u5();
     };
   }, []);
 
@@ -217,8 +228,9 @@ export default function OrdersPage() {
         { merge: true },
       );
 
+      const code = generateOrderCode();
       await addDoc(collection(db, 'orders'), {
-        code: generateOrderCode(),
+        code,
         serviceType,
         vehicleType,
         status: initialStatus,
@@ -258,6 +270,14 @@ export default function OrdersPage() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         completedAt: null,
+      });
+
+      await syncPublicTracking({
+        code,
+        status: initialStatus,
+        serviceType,
+        areaName: previewQuote.areaName,
+        courierName: selectedCourier?.name ?? null,
       });
 
       setShowForm(false);
@@ -389,6 +409,13 @@ export default function OrdersPage() {
       courierName: c?.name ?? null,
       status: nextStatus,
       updatedAt: serverTimestamp(),
+    });
+    await syncPublicTracking({
+      code: order.code,
+      status: nextStatus,
+      serviceType: order.serviceType,
+      areaName: order.areaName,
+      courierName: c?.name ?? null,
     });
   }
 
@@ -533,6 +560,26 @@ export default function OrdersPage() {
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-2 rounded-lg bg-zinc-50 p-3">
               <div className="text-xs font-semibold text-zinc-700">Titik Jemput</div>
+              {places.length > 0 && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const p = places.find((x) => x.id === e.target.value);
+                    if (p) {
+                      setPickupAddress(p.address ? `${p.name} (${p.address})` : p.name);
+                      setPickupCoord(`${p.lat}, ${p.lng}`);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-700"
+                >
+                  <option value="">📍 Pilih cepat dari Daftar Toko/Tempat...</option>
+                  {places.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <input
                 required
                 placeholder="Alamat / patokan jemput *"
@@ -551,6 +598,26 @@ export default function OrdersPage() {
 
             <div className="space-y-2 rounded-lg bg-zinc-50 p-3">
               <div className="text-xs font-semibold text-zinc-700">Titik Tujuan</div>
+              {places.length > 0 && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const p = places.find((x) => x.id === e.target.value);
+                    if (p) {
+                      setDropoffAddress(p.address ? `${p.name} (${p.address})` : p.name);
+                      setDropoffCoord(`${p.lat}, ${p.lng}`);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-700"
+                >
+                  <option value="">📍 Pilih cepat dari Daftar Toko/Tempat...</option>
+                  {places.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <input
                 required
                 placeholder="Alamat / patokan tujuan *"
@@ -801,6 +868,21 @@ export default function OrdersPage() {
                       {rupiah(o.shoppingTotal)})
                     </div>
                   )}
+                  {o.photos && o.photos.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {o.photos.map((url, idx) => (
+                        <a
+                          key={idx}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="overflow-hidden rounded-lg border border-zinc-200"
+                        >
+                          <img src={url} alt={`Bukti ${idx + 1}`} className="h-14 w-14 object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-right">
@@ -832,6 +914,15 @@ export default function OrdersPage() {
                       ))}
                   </select>
                 )}
+
+                <a
+                  href={`/track?code=${o.code}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                >
+                  Tracking ↗
+                </a>
 
                 <a
                   href={buildWaLink(o.customerWa, waQuoteTemplate(o))}

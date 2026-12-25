@@ -3,6 +3,7 @@ import {
   doc,
   runTransaction,
   serverTimestamp,
+  setDoc,
   type Timestamp,
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
@@ -69,6 +70,7 @@ export interface OrderDoc {
   areaName: string;
   payment: OrderPayment;
   items: ShoppingItem[];
+  photos?: string[];
   settled?: boolean;
   createdBy: string;
   createdAt?: Timestamp;
@@ -150,6 +152,7 @@ export function waCourierAssignedTemplate(
     `• Nama Kurir: *${courier.name}*`,
     `• Kendaraan: ${courier.vehicleName || '-'} (${courier.plate || '-'})`,
     `• No HP/WA: ${courier.phone}`,
+    `• Lacak status: https://gastech.my.id/track?code=${order.code}`,
     ``,
     `Kurir sedang menuju lokasi penjemputan. Terima kasih sudah menggunakan GasTech (gastech.my.id).`,
   ].join('\n');
@@ -162,6 +165,32 @@ export function waCompletedTemplate(order: OrderDoc): string {
     ``,
     `Butuh antar lagi? Chat kami kapan saja di WA ini. — *GasTech Nunukan*`,
   ].join('\n');
+}
+
+/** Sinkronkan status non-PII ke koleksi publicTracking/{code} untuk link tracking pelanggan. */
+export async function syncPublicTracking(info: {
+  code: string;
+  status: OrderStatus;
+  serviceType: ServiceType;
+  areaName: string;
+  courierName?: string | null;
+}) {
+  try {
+    await setDoc(
+      doc(getFirebaseDb(), 'publicTracking', info.code),
+      {
+        code: info.code,
+        status: info.status,
+        serviceType: info.serviceType,
+        areaName: info.areaName,
+        courierName: info.courierName ?? null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  } catch {
+    // Abaikan jika gagal mirror agar tidak memblokir alur utama
+  }
 }
 
 /**

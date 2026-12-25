@@ -117,6 +117,16 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp | null (optional)
     //
+    // Collection: publicTracking/{code}
+    // Document ID: order tracking code (e.g. GT-...)
+    // Fields (strictly non-PII public status fields only):
+    //   - code: string (required, 1..64 chars, must equal doc ID, immutable)
+    //   - status: string (required, 1..40 chars)
+    //   - serviceType: string (required, 'RIDE' | 'SEND' | 'SHOP')
+    //   - areaName: string (required, 1..120 chars)
+    //   - courierName: string | null (optional, 1..120 chars)
+    //   - updatedAt: timestamp (required)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -362,6 +372,22 @@ service cloud.firestore {
         isValidNullableTimestamp(data, 'updatedAt');
     }
 
+    function isValidPublicTracking(data, code) {
+      return data.keys().hasOnly([
+          'code', 'status', 'serviceType', 'areaName', 'courierName', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'code', 'status', 'serviceType', 'areaName', 'updatedAt'
+        ]) &&
+        isValidString(data.code, 1, 64) &&
+        data.code == code &&
+        isValidString(data.status, 1, 40) &&
+        data.serviceType in ['RIDE', 'SEND', 'SHOP'] &&
+        isValidString(data.areaName, 1, 120) &&
+        isValidNullableString(data, 'courierName', 1, 120) &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -509,7 +535,19 @@ service cloud.firestore {
       allow delete: if isOperator();
     }
 
-    // 10. Default Deny: block all other paths.
+    // 10. Public Tracking: non-PII order status lookup by exact code only (enumeration denied).
+    match /publicTracking/{code} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if (isAdmin() || isActiveCourier()) &&
+        isValidPublicTracking(request.resource.data, code);
+      allow update: if (isAdmin() || isActiveCourier()) &&
+        isValidPublicTracking(request.resource.data, code) &&
+        areImmutableFieldsUnchanged(['code']);
+      allow delete: if isOperator();
+    }
+
+    // 11. Default Deny: block all other paths.
     match /{document=**} {
       allow read, write: if false;
     }

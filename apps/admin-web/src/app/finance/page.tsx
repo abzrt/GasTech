@@ -2,9 +2,10 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { CheckCircle2, XCircle, ArrowDownCircle } from 'lucide-react';
+import { CheckCircle2, XCircle, ArrowDownCircle, Download } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
 import {
   approveWithdrawal,
   LEDGER_TYPE_LABEL,
@@ -105,12 +106,33 @@ export default function FinancePage() {
 
   return (
     <AdminShell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[#111111]">Keuangan Kurir</h1>
-        <p className="text-sm text-zinc-500">
-          Kelola permintaan tarik saldo sesuai permintaan kurir, setoran saldo minus, dan buku besar
-          ledger.
-        </p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#111111]">Keuangan Kurir</h1>
+          <p className="text-sm text-zinc-500">
+            Kelola permintaan tarik saldo sesuai permintaan kurir, setoran saldo minus, dan buku besar
+            ledger.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(
+              `gastech-ledger-${new Date().toISOString().slice(0, 10)}.csv`,
+              ['Kurir', 'Jenis', 'Nominal', 'Saldo Akhir', 'Catatan'],
+              ledger.map((l) => [
+                courierNameMap.get(l.courierId) ?? l.courierId,
+                LEDGER_TYPE_LABEL[l.type] ?? l.type,
+                l.amount,
+                l.balanceAfter ?? '',
+                l.note ?? '',
+              ]),
+            )
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50"
+        >
+          <Download className="h-3.5 w-3.5" /> Export Ledger (CSV)
+        </button>
       </div>
 
       {msg && (

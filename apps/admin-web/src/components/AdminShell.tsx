@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   LayoutDashboard,
   Bike,
@@ -19,8 +20,12 @@ import {
   Menu,
   X,
   PanelLeftClose,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
+import { playNotificationChime } from '@/lib/sound';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -42,6 +47,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const initPaidRef = useRef(false);
+  const initWdRef = useRef(false);
+  const prevPaidCountRef = useRef(0);
+  const prevWdCountRef = useRef(0);
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -50,6 +60,38 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  // Notifikasi suara realtime saat kurir menandai SUDAH BAYAR atau ajukan Tarik Saldo
+  useEffect(() => {
+    if (!user || !isFirebaseConfigured) return;
+    const db = getFirebaseDb();
+    const u1 = onSnapshot(
+      query(collection(db, 'orders'), where('status', '==', 'COMPLETED')),
+      (snap) => {
+        const unsettled = snap.docs.filter((d) => !d.data().settled).length;
+        if (initPaidRef.current && unsettled > prevPaidCountRef.current && soundOn) {
+          playNotificationChime();
+        }
+        prevPaidCountRef.current = unsettled;
+        initPaidRef.current = true;
+      },
+    );
+    const u2 = onSnapshot(
+      query(collection(db, 'withdrawals'), where('status', '==', 'REQUESTED')),
+      (snap) => {
+        const cnt = snap.size;
+        if (initWdRef.current && cnt > prevWdCountRef.current && soundOn) {
+          playNotificationChime();
+        }
+        prevWdCountRef.current = cnt;
+        initWdRef.current = true;
+      },
+    );
+    return () => {
+      u1();
+      u2();
+    };
+  }, [user, soundOn]);
 
   if (loading || !user) {
     return (
@@ -104,9 +146,23 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="border-t border-zinc-800 p-4">
-        <div className="mb-3 text-xs">
-          <div className="font-semibold text-white">{user.name}</div>
-          <div className="text-zinc-400">{user.role}</div>
+        <div className="mb-3 flex items-center justify-between text-xs">
+          <div>
+            <div className="font-semibold text-white">{user.name}</div>
+            <div className="text-zinc-400">{user.role}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              if (next) playNotificationChime();
+            }}
+            title={soundOn ? 'Matikan suara notifikasi' : 'Nyalakan suara notifikasi'}
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+          >
+            {soundOn ? <Volume2 className="h-4 w-4 text-green-400" /> : <VolumeX className="h-4 w-4" />}
+          </button>
         </div>
         <button
           onClick={() => void logout()}
