@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'theme.dart';
 import 'updater.dart';
 
@@ -182,6 +184,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
+  StreamSubscription<Position>? _gpsSub;
 
   @override
   void initState() {
@@ -189,6 +192,50 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
     });
+  }
+
+  @override
+  void dispose() {
+    _gpsSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _startGpsStream(DocumentReference<Map<String, dynamic>> docRef) async {
+    if (_gpsSub != null) return;
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return;
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+
+      final current = await Geolocator.getCurrentPosition();
+      await docRef.update({
+        'lastLat': current.latitude,
+        'lastLng': current.longitude,
+        'lastSeenAt': FieldValue.serverTimestamp(),
+      });
+
+      _gpsSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
+        ),
+      ).listen((pos) {
+        docRef.update({
+          'lastLat': pos.latitude,
+          'lastLng': pos.longitude,
+          'lastSeenAt': FieldValue.serverTimestamp(),
+        });
+      });
+    } catch (_) {}
+  }
+
+  void _stopGpsStream() {
+    _gpsSub?.cancel();
+    _gpsSub = null;
   }
 
   @override
@@ -205,7 +252,10 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: 'Cek Update APK',
           ),
           IconButton(
-            onPressed: () => FirebaseAuth.instance.signOut(),
+            onPressed: () {
+              _stopGpsStream();
+              FirebaseAuth.instance.signOut();
+            },
             icon: const Icon(Icons.logout),
             tooltip: 'Keluar',
           ),
@@ -225,6 +275,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Text('Profil kurir belum ditemukan. Hubungi admin GasTech.'),
               ),
             );
+          }
+
+          final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
+          if (isOnline) {
+            _startGpsStream(docRef);
+          } else {
+            _stopGpsStream();
           }
 
           return _tabIndex == 0

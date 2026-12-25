@@ -15,12 +15,14 @@ import {
   Banknote,
   Users,
   ShieldCheck,
+  Navigation,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/orders', label: 'Order WA', icon: ClipboardList },
+  { href: '/tracker', label: 'Live Tracker', icon: Navigation },
   { href: '/payments', label: 'Pembayaran', icon: Wallet },
   { href: '/finance', label: 'Keuangan Kurir', icon: Banknote },
   { href: '/couriers', label: 'Kurir', icon: Bike },
