@@ -18,6 +18,18 @@ import {
 export default function LandingPage() {
   const router = useRouter();
   const [code, setCode] = useState('');
+  const [logoClicks, setLogoClicks] = useState(0);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+
+  function onLogoClick() {
+    const next = logoClicks + 1;
+    if (next >= 5) {
+      setShowAdminLogin(true);
+      setLogoClicks(0);
+    } else {
+      setLogoClicks(next);
+    }
+  }
 
   function onTrack(e: FormEvent) {
     e.preventDefault();
@@ -31,12 +43,16 @@ export default function LandingPage() {
       {/* Header */}
       <header className="border-b border-zinc-800/80">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
-          <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onLogoClick}
+            className="flex select-none items-center gap-2.5 text-left"
+          >
             <img src="/logo.jpg" alt="GasTech" className="h-9 w-9 rounded-lg object-cover" />
             <span className="text-xl font-extrabold tracking-tight">
               Gas<span className="text-[#d32f2f]">Tech</span>
             </span>
-          </div>
+          </button>
           <div className="flex items-center gap-3">
             <Link
               href="/track"
@@ -44,12 +60,14 @@ export default function LandingPage() {
             >
               Lacak Pesanan
             </Link>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[#d32f2f]" /> Login Admin
-            </Link>
+            {showAdminLogin && (
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#d32f2f]" /> Login Admin
+              </Link>
+            )}
           </div>
         </div>
       </header>
