@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "functions": {
+    "api/wa-webhook.ts": {
+      "maxDuration": 15
+    }
+  }
+}

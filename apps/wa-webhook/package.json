@@ -1,0 +1,12 @@
+{
+  "name": "@gastech/wa-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "firebase-admin": "^13.0.2"
+  },
+  "devDependencies": {
+    "@vercel/node": "^5.0.0",
+    "typescript": "^5.7.2"
+  }
+}
