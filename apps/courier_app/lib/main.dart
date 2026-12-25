@@ -11,6 +11,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'local_notif.dart';
 import 'notifications_screen.dart';
 import 'permissions_helper.dart';
 import 'profile_tab.dart';
@@ -24,6 +25,7 @@ final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier(ThemeMode.light
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  await LocalNotifService.init();
   final prefs = await SharedPreferences.getInstance();
   if (prefs.getBool('dark_mode') == true) {
     themeModeNotifier.value = ThemeMode.dark;
@@ -68,6 +70,60 @@ Future<void> openCustomerWa(String waNumber, String orderCode, String courierNam
   await launchUrl(Uri.parse('https://wa.me/$phone?text=$text'), mode: LaunchMode.externalApplication);
 }
 
+Future<void> openCustomerWaMessage(String waNumber, String message) async {
+  final phone = normalizeWa(waNumber);
+  if (phone.isEmpty) return;
+  final text = Uri.encodeComponent(message);
+  await launchUrl(Uri.parse('https://wa.me/$phone?text=$text'), mode: LaunchMode.externalApplication);
+}
+
+Future<void> sendDigitalReceiptWa(Map<String, dynamic> order, String courierName) async {
+  final wa = (order['customerWa'] ?? '').toString();
+  if (wa.isEmpty) return;
+  final code = (order['code'] ?? '-').toString();
+  final service = _serviceLabel[order['serviceType']] ?? (order['serviceType'] ?? '-').toString();
+  final pickup = (order['pickupAddress'] ?? '-').toString();
+  final dropoff = (order['dropoffAddress'] ?? '-').toString();
+  final fare = ((order['fare'] ?? 0) as num).round();
+  final shopping = ((order['shoppingTotal'] ?? 0) as num).round();
+  final payment = Map<String, dynamic>.from(order['payment'] ?? {});
+  final total = ((payment['amount'] ?? (fare + shopping)) as num).round();
+  final method = (payment['method'] ?? '-').toString();
+  final isPaid = payment['status'] == 'PAID';
+  final items = (order['items'] as List?) ?? [];
+
+  final lines = <String>[
+    '*NOTA DIGITAL GASTECH NUNUKAN* 🧾',
+    'Kode Order: *$code*',
+    'Layanan: $service',
+    'Kurir: $courierName',
+    '──────────────────',
+    'Jemput: $pickup',
+    'Tujuan: $dropoff',
+  ];
+  if (items.isNotEmpty) {
+    lines.add('Daftar Belanja:');
+    for (final raw in items) {
+      if (raw is Map) {
+        lines.add('• ${raw['name']} x${raw['qty']} (Rp${raw['estPrice'] ?? 0})');
+      }
+    }
+  }
+  lines.addAll([
+    '──────────────────',
+    'Ongkos Kirim: Rp$fare',
+    if (shopping > 0) 'Belanja Jastip: Rp$shopping',
+    '*Total Bayar: Rp$total*',
+    'Status: ${isPaid ? 'LUNAS ($method)' : 'Belum Bayar'}',
+    '',
+    'Beri rating pelayanan kami di:',
+    'https://gastech.my.id/track?code=$code',
+    '',
+    'Terima kasih telah menggunakan *GasTech Nunukan*! 🙏',
+  ]);
+  await openCustomerWaMessage(wa, lines.join('\n'));
+}
+
 Future<void> callCustomer(String waNumber) async {
   final phone = normalizeWa(waNumber);
   if (phone.isEmpty) return;
@@ -91,7 +147,10 @@ Future<void> syncPublicTracking({
   required String status,
   required String serviceType,
   required String areaName,
+  String? courierId,
   String? courierName,
+  String? courierPlate,
+  String? courierPhotoUrl,
   double? courierLat,
   double? courierLng,
 }) async {
@@ -102,7 +161,10 @@ Future<void> syncPublicTracking({
       'status': status,
       'serviceType': serviceType,
       'areaName': areaName.isEmpty ? 'Pulau Nunukan' : areaName,
+      if (courierId != null) 'courierId': courierId,
       'courierName': courierName,
+      if (courierPlate != null) 'courierPlate': courierPlate,
+      if (courierPhotoUrl != null && courierPhotoUrl.isNotEmpty) 'courierPhotoUrl': courierPhotoUrl,
       if (courierLat != null) 'courierLat': courierLat,
       if (courierLng != null) 'courierLng': courierLng,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -448,15 +510,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _triggerBroadcastAlert(List<CourierBroadcastItem> items) {
-    var hasNew = false;
+    CourierBroadcastItem? newest;
     for (final b in items) {
       if (!_readBroadcastIds.contains(b.id) && _alertedBroadcastIds.add(b.id)) {
-        hasNew = true;
+        newest ??= b;
       }
     }
-    if (hasNew) {
+    if (newest != null) {
       SystemSound.play(SystemSoundType.alert);
       HapticFeedback.mediumImpact();
+      LocalNotifService.showBroadcastAlert(
+        id: newest.id,
+        title: '📢 ${newest.title}',
+        body: newest.message,
+      );
     }
   }
 
@@ -543,13 +610,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _triggerIncomingAlert(List<String> incomingIds) {
-    var hasNew = false;
+    String? newestId;
     for (final id in incomingIds) {
-      if (_alertedOrderIds.add(id)) hasNew = true;
+      if (_alertedOrderIds.add(id)) newestId ??= id;
     }
-    if (hasNew) {
+    if (newestId != null) {
       SystemSound.play(SystemSoundType.alert);
       HapticFeedback.heavyImpact();
+      LocalNotifService.showOrderAlert(
+        orderCode: newestId,
+        title: '🛵 Orderan Baru Masuk!',
+        body: 'Ada ${incomingIds.length} orderan menunggu kurir. Segera buka GasTech Kurir untuk terima order!',
+      );
     }
   }
 
@@ -786,7 +858,10 @@ class _OrdersTab extends StatelessWidget {
         status: 'ACCEPTED',
         serviceType: (order['serviceType'] ?? 'RIDE').toString(),
         areaName: (order['areaName'] ?? 'Pulau Nunukan').toString(),
+        courierId: uid,
         courierName: courierName,
+        courierPlate: profile['plate']?.toString(),
+        courierPhotoUrl: profile['photoUrl']?.toString(),
       );
       messenger.showSnackBar(
         const SnackBar(content: Text('Order diterima! Silakan hubungi pelanggan lewat tombol WA.')),
@@ -1253,14 +1328,24 @@ class _OrderListTabState extends State<_OrderListTab> {
                                 style: const TextStyle(fontWeight: FontWeight.bold),
                               ),
                               if ((o['customerWa'] ?? '').toString().isNotEmpty)
-                                TextButton.icon(
-                                  onPressed: () => openCustomerWa(
-                                    o['customerWa'].toString(),
-                                    (o['code'] ?? '').toString(),
-                                    widget.courierName,
-                                  ),
-                                  icon: const Icon(Icons.chat, size: 16, color: Colors.green),
-                                  label: const Text('WA', style: TextStyle(color: Colors.green)),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => sendDigitalReceiptWa(o, widget.courierName),
+                                      icon: const Icon(Icons.receipt_long, size: 15, color: GasTechColors.red),
+                                      label: const Text('Nota', style: TextStyle(color: GasTechColors.red, fontSize: 12)),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () => openCustomerWa(
+                                        o['customerWa'].toString(),
+                                        (o['code'] ?? '').toString(),
+                                        widget.courierName,
+                                      ),
+                                      icon: const Icon(Icons.chat, size: 15, color: Colors.green),
+                                      label: const Text('WA', style: TextStyle(color: Colors.green, fontSize: 12)),
+                                    ),
+                                  ],
                                 ),
                             ],
                           ),
@@ -1394,6 +1479,98 @@ class _WalletTabState extends State<_WalletTab> {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        // Ringkasan Pendapatan (Hari Ini, Minggu Ini, Bulan Ini)
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('orders')
+              .where('courierId', isEqualTo: widget.uid)
+              .orderBy('createdAt', descending: true)
+              .limit(100)
+              .snapshots(),
+          builder: (context, oSnap) {
+            final now = DateTime.now();
+            final startToday = DateTime(now.year, now.month, now.day);
+            final startWeek = startToday.subtract(Duration(days: now.weekday - 1));
+            final startMonth = DateTime(now.year, now.month, 1);
+
+            var dayCnt = 0, dayNet = 0;
+            var weekCnt = 0, weekNet = 0;
+            var monthCnt = 0, monthNet = 0;
+
+            for (final d in oSnap.data?.docs ?? []) {
+              final od = d.data();
+              if (od['status'] != 'COMPLETED') continue;
+              final ts = (od['completedAt'] ?? od['createdAt']) as Timestamp?;
+              if (ts == null) continue;
+              final dt = ts.toDate();
+              final net = ((od['courierNet'] ?? od['fare'] ?? 0) as num).round();
+              if (!dt.isBefore(startMonth)) {
+                monthCnt++;
+                monthNet += net;
+              }
+              if (!dt.isBefore(startWeek)) {
+                weekCnt++;
+                weekNet += net;
+              }
+              if (!dt.isBefore(startToday)) {
+                dayCnt++;
+                dayNet += net;
+              }
+            }
+
+            Widget statTile(String label, int cnt, int net) => Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: GasTechColors.red.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Rp$net',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: GasTechColors.red,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text('$cnt order', style: const TextStyle(fontSize: 10)),
+                      ],
+                    ),
+                  ),
+                );
+
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Ringkasan Pendapatan',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        statTile('Hari Ini', dayCnt, dayNet),
+                        const SizedBox(width: 8),
+                        statTile('Minggu Ini', weekCnt, weekNet),
+                        const SizedBox(width: 8),
+                        statTile('Bulan Ini', monthCnt, monthNet),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 12),
         Card(
@@ -1762,12 +1939,59 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   icon: const Icon(Icons.camera_alt, size: 16),
                   label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Foto Bukti (${photos.length})'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => sendDigitalReceiptWa(o, widget.courierName),
+                  icon: const Icon(Icons.receipt_long, size: 16, color: GasTechColors.red),
+                  label: const Text('Kirim Nota WA'),
+                ),
                 OutlinedButton(
                   onPressed: () => setState(() => _editingCustom = !_editingCustom),
                   child: Text(_editingCustom ? 'Tutup Edit' : 'Custom Order'),
                 ),
               ],
             ),
+
+            // Template Chat WA Cepat 1-Klik saat di jalan
+            if ((o['customerWa'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final tpl in [
+                      (
+                        'Menuju Jemput',
+                        'Halo Kak, saya ${widget.courierName} (GasTech ${o['code'] ?? ''}) sedang menuju lokasi jemput ya 🛵',
+                      ),
+                      (
+                        'Sudah di Jemput',
+                        'Halo Kak, saya sudah sampai di titik jemput untuk pesanan ${o['code'] ?? ''} ya 📍',
+                      ),
+                      (
+                        'Sedang Belanja',
+                        'Halo Kak, pesanan jastip ${o['code'] ?? ''} sedang saya belikan. Mohon ditunggu sebentar ya 🛍️',
+                      ),
+                      (
+                        'Sudah di Tujuan',
+                        'Halo Kak, saya sudah sampai di lokasi tujuan untuk pesanan ${o['code'] ?? ''} ya ✅',
+                      ),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: const Icon(Icons.bolt, size: 14, color: Colors.green),
+                          label: Text(tpl.$1, style: const TextStyle(fontSize: 11)),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => openCustomerWaMessage(
+                            (o['customerWa'] ?? '').toString(),
+                            tpl.$2,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
 
             // Tombol Navigasi Google Maps 1-Klik
             const SizedBox(height: 8),

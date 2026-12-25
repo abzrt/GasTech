@@ -116,19 +116,31 @@ export function LiveTrackerMap({
       const bg = activeOrder ? '#d32f2f' : c.isOnline ? '#16a34a' : '#71717a';
       const emoji = c.vehicleType === 'CAR' ? '🚗' : '🛵';
 
+      const hasPhoto =
+        typeof c.photoUrl === 'string' &&
+        (c.photoUrl.startsWith('http') || c.photoUrl.startsWith('data:image/'));
+      const avatarPin = hasPhoto
+        ? `<img src="${c.photoUrl}" style="width:20px;height:20px;border-radius:999px;object-fit:cover;border:1px solid #fff;" />`
+        : `<span>${emoji}</span>`;
+
       const icon = L.divIcon({
         className: 'gastech-courier-pin',
-        html: `<div style="display:flex;align-items:center;gap:4px;background:${bg};color:#fff;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.35);white-space:nowrap;border:2px solid #fff;">
-          <span>${emoji}</span><span>${c.name}</span>
+        html: `<div style="display:flex;align-items:center;gap:5px;background:${bg};color:#fff;padding:3px 8px 3px 4px;border-radius:999px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.35);white-space:nowrap;border:2px solid #fff;">
+          ${avatarPin}<span>${c.name}</span>
         </div>`,
-        iconSize: [110, 28],
-        iconAnchor: [55, 14],
+        iconSize: [120, 30],
+        iconAnchor: [60, 15],
       });
 
       const popupHtml = `
         <div style="font-size:12px;line-height:1.4">
-          <div style="font-weight:700">${c.name} (${c.plate || '-'})</div>
-          <div>Status: <b>${activeOrder ? 'Sedang Antar' : c.isOnline ? 'Online' : 'Offline'}</b></div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            ${hasPhoto ? `<img src="${c.photoUrl}" style="width:34px;height:34px;border-radius:999px;object-fit:cover;border:1px solid #e4e4e7;" />` : ''}
+            <div>
+              <div style="font-weight:700">${c.name} (${c.plate || '-'})</div>
+              <div>Status: <b>${activeOrder ? 'Sedang Antar' : c.isOnline ? 'Online' : 'Offline'}</b></div>
+            </div>
+          </div>
           ${activeOrder ? `<div>Order: <b>${activeOrder.code}</b> (${activeOrder.status})</div>` : ''}
           <div style="margin-top:4px">
             <a href="https://maps.google.com/?q=${c.lastLat},${c.lastLng}" target="_blank" style="color:#d32f2f;font-weight:600">Buka di Google Maps ↗</a>

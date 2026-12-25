@@ -4,6 +4,7 @@ export interface TrackerCourier {
   phone: string;
   vehicleType: 'MOTOR' | 'CAR';
   plate?: string;
+  photoUrl?: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   isOnline: boolean;
   lastLat?: number | null;

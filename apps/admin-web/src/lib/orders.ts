@@ -170,8 +170,10 @@ export async function syncPublicTracking(info: {
   status: OrderStatus;
   serviceType: ServiceType;
   areaName: string;
+  courierId?: string | null;
   courierName?: string | null;
   courierPlate?: string | null;
+  courierPhotoUrl?: string | null;
   courierLat?: number | null;
   courierLng?: number | null;
 }) {
@@ -183,8 +185,10 @@ export async function syncPublicTracking(info: {
         status: info.status,
         serviceType: info.serviceType,
         areaName: info.areaName,
+        ...(info.courierId !== undefined ? { courierId: info.courierId } : {}),
         courierName: info.courierName ?? null,
         ...(info.courierPlate !== undefined ? { courierPlate: info.courierPlate } : {}),
+        ...(info.courierPhotoUrl !== undefined ? { courierPhotoUrl: info.courierPhotoUrl } : {}),
         ...(info.courierLat !== undefined ? { courierLat: info.courierLat } : {}),
         ...(info.courierLng !== undefined ? { courierLng: info.courierLng } : {}),
         updatedAt: serverTimestamp(),

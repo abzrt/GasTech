@@ -11,7 +11,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Pencil, Plus, X } from 'lucide-react';
+import { Download, Pencil, Plus, Star, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
@@ -24,6 +24,7 @@ interface CourierDoc {
   vehicleType: 'MOTOR' | 'CAR';
   vehicleName?: string;
   plate?: string;
+  photoUrl?: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   isOnline: boolean;
   balance: number;
@@ -46,6 +47,7 @@ export default function CouriersPage() {
   const [couriers, setCouriers] = useState<CourierDoc[]>([]);
   const [areas, setAreas] = useState<ServiceAreaDoc[]>([]);
   const [applications, setApplications] = useState<CourierApplication[]>([]);
+  const [ratingsMap, setRatingsMap] = useState<Record<string, { sum: number; count: number }>>({});
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingCourier, setEditingCourier] = useState<CourierDoc | null>(null);
@@ -89,10 +91,24 @@ export default function CouriersPage() {
           .filter((a) => a.status === 'PENDING'),
       ),
     );
+    const u4 = onSnapshot(collection(db, 'orderRatings'), (snap) => {
+      const acc: Record<string, { sum: number; count: number }> = {};
+      snap.docs.forEach((d) => {
+        const r = d.data();
+        const cid = typeof r.courierId === 'string' ? r.courierId : '';
+        const val = Number(r.rating ?? 0);
+        if (!cid || val < 1 || val > 5) return;
+        if (!acc[cid]) acc[cid] = { sum: 0, count: 0 };
+        acc[cid].sum += val;
+        acc[cid].count += 1;
+      });
+      setRatingsMap(acc);
+    });
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
   }, []);
 
@@ -381,11 +397,40 @@ export default function CouriersPage() {
                 </td>
               </tr>
             )}
-            {couriers.map((c) => (
+            {couriers.map((c) => {
+              const rStat = ratingsMap[c.id];
+              const avgRating = rStat ? (rStat.sum / rStat.count).toFixed(1) : null;
+              const hasPhoto =
+                typeof c.photoUrl === 'string' &&
+                (c.photoUrl.startsWith('http') || c.photoUrl.startsWith('data:image/'));
+              return (
               <tr key={c.id}>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-[#111111]">{c.name}</div>
-                  <div className="text-xs text-zinc-500">{c.phone}</div>
+                  <div className="flex items-center gap-3">
+                    {hasPhoto ? (
+                      <img
+                        src={c.photoUrl!}
+                        alt={c.name}
+                        className="h-9 w-9 shrink-0 rounded-full border border-zinc-200 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-xs font-bold text-[#d32f2f]">
+                        {(c.name || 'K').slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-1.5 font-medium text-[#111111]">
+                        <span>{c.name}</span>
+                        {avgRating && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                            {avgRating} ({rStat.count})
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-500">{c.phone}</div>
+                    </div>
+                  </div>
                 </td>
                 <td className="px-4 py-3">
                   <div>{VEHICLE_LABEL[c.vehicleType]}</div>
@@ -436,7 +481,8 @@ export default function CouriersPage() {
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

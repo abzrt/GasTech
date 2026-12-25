@@ -80,18 +80,46 @@ jobs:
             fi
           fi
 
-          # Aktifkan plugin + minSdk 23 di android/app/build.gradle(.kts)
+          # Aktifkan plugin + minSdk 23 + core library desugaring (untuk flutter_local_notifications)
           if [ -f "android/app/build.gradle.kts" ]; then
             if ! grep -q "com.google.gms.google-services" android/app/build.gradle.kts; then
               sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
             fi
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle.kts
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          t = p.read_text()
+          if "isCoreLibraryDesugaringEnabled" not in t:
+              t = t.replace(
+                  "compileOptions {",
+                  "compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
+                  1,
+              )
+          if "desugar_jdk_libs" not in t:
+              t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          p.write_text(t)
+          PY
           elif [ -f "android/app/build.gradle" ]; then
             if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
               sed -i '/id "dev.flutter.flutter-gradle-plugin"/a\    id "com.google.gms.google-services"' android/app/build.gradle
             fi
             sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' android/app/build.gradle
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          t = p.read_text()
+          if "coreLibraryDesugaringEnabled" not in t:
+              t = t.replace(
+                  "compileOptions {",
+                  "compileOptions {\n        coreLibraryDesugaringEnabled true",
+                  1,
+              )
+          if "desugar_jdk_libs" not in t:
+              t += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+          p.write_text(t)
+          PY
           fi
 
           # Konfigurasi Release Keystore tetap agar APK bisa langsung ditimpa saat update

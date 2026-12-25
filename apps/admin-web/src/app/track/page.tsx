@@ -4,8 +4,8 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { ArrowLeft, Bike, CheckCircle2, Clock, MapPin } from 'lucide-react';
+import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { ArrowLeft, Bike, CheckCircle2, Clock, MapPin, Star } from 'lucide-react';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { SERVICE_LABEL, STATUS_LABEL, type OrderStatus, type ServiceType } from '@/lib/orders';
 
@@ -26,10 +26,17 @@ interface PublicTrackingDoc {
   status: OrderStatus;
   serviceType: ServiceType;
   areaName: string;
+  courierId?: string | null;
   courierName?: string | null;
   courierPlate?: string | null;
+  courierPhotoUrl?: string | null;
   courierLat?: number | null;
   courierLng?: number | null;
+}
+
+interface OrderRatingDoc {
+  rating: number;
+  comment?: string | null;
 }
 
 const STEPS: OrderStatus[] = ['SEARCHING', 'ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED', 'COMPLETED'];
@@ -41,12 +48,19 @@ function TrackContent() {
   const [activeCode, setActiveCode] = useState(initialCode);
   const [data, setData] = useState<PublicTrackingDoc | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [existingRating, setExistingRating] = useState<OrderRatingDoc | null>(null);
+  const [stars, setStars] = useState(5);
+  const [comment, setComment] = useState('');
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratingError, setRatingError] = useState('');
 
   useEffect(() => {
     if (!activeCode || !isFirebaseConfigured) return;
     setNotFound(false);
-    const unsub = onSnapshot(
-      doc(getFirebaseDb(), 'publicTracking', activeCode),
+    setExistingRating(null);
+    const db = getFirebaseDb();
+    const u1 = onSnapshot(
+      doc(db, 'publicTracking', activeCode),
       (snap) => {
         if (snap.exists()) {
           setData(snap.data() as PublicTrackingDoc);
@@ -58,8 +72,40 @@ function TrackContent() {
       },
       () => setNotFound(true),
     );
-    return unsub;
+    const u2 = onSnapshot(
+      doc(db, 'orderRatings', activeCode),
+      (snap) => {
+        if (snap.exists()) setExistingRating(snap.data() as OrderRatingDoc);
+        else setExistingRating(null);
+      },
+      () => {},
+    );
+    return () => {
+      u1();
+      u2();
+    };
   }, [activeCode]);
+
+  async function onSubmitRating(e: FormEvent) {
+    e.preventDefault();
+    if (!data || data.status !== 'COMPLETED') return;
+    setSubmittingRating(true);
+    setRatingError('');
+    try {
+      await setDoc(doc(getFirebaseDb(), 'orderRatings', data.code), {
+        code: data.code,
+        courierId: data.courierId ?? null,
+        courierName: data.courierName ?? null,
+        rating: stars,
+        comment: comment.trim() || null,
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      setRatingError(err instanceof Error ? err.message : 'Gagal mengirim rating.');
+    } finally {
+      setSubmittingRating(false);
+    }
+  }
 
   function onSearch(e: FormEvent) {
     e.preventDefault();
@@ -139,10 +185,20 @@ function TrackContent() {
                 <span className="text-zinc-500">Wilayah</span>
                 <span className="font-semibold">{data.areaName}</span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex items-center justify-between">
                 <span className="text-zinc-500">Kurir</span>
-                <span className="inline-flex items-center gap-1 font-semibold">
-                  <Bike className="h-4 w-4 text-[#d32f2f]" />
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  {data.courierPhotoUrl &&
+                  (data.courierPhotoUrl.startsWith('http') ||
+                    data.courierPhotoUrl.startsWith('data:image/')) ? (
+                    <img
+                      src={data.courierPhotoUrl}
+                      alt={data.courierName ?? 'Kurir'}
+                      className="h-7 w-7 rounded-full border border-zinc-200 object-cover"
+                    />
+                  ) : (
+                    <Bike className="h-4 w-4 text-[#d32f2f]" />
+                  )}
                   {data.courierName
                     ? `${data.courierName}${data.courierPlate ? ` (${data.courierPlate})` : ''}`
                     : 'Sedang mencarikan kurir...'}
@@ -186,6 +242,79 @@ function TrackContent() {
                   );
                 })}
               </ol>
+            )}
+
+            {/* Rating Pelanggan saat Order Selesai */}
+            {data.status === 'COMPLETED' && (
+              <div className="mt-5 border-t border-zinc-100 pt-4">
+                {existingRating ? (
+                  <div className="rounded-xl bg-amber-50 p-4 text-center">
+                    <div className="mb-1 flex justify-center gap-1">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <Star
+                          key={n}
+                          className={`h-5 w-5 ${
+                            n <= existingRating.rating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-zinc-300'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="text-xs font-bold text-amber-900">
+                      Terima kasih atas penilaian Anda!
+                    </div>
+                    {existingRating.comment && (
+                      <p className="mt-1 text-xs text-amber-800">&ldquo;{existingRating.comment}&rdquo;</p>
+                    )}
+                  </div>
+                ) : (
+                  <form onSubmit={(e) => void onSubmitRating(e)} className="space-y-3">
+                    <div className="text-center">
+                      <div className="text-sm font-bold text-[#111111]">
+                        Beri Rating Pelayanan Kurir
+                      </div>
+                      <p className="text-xs text-zinc-500">
+                        Bagaimana pengalaman Anda bersama {data.courierName || 'kurir GasTech'}?
+                      </p>
+                    </div>
+                    <div className="flex justify-center gap-2">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setStars(n)}
+                          className="cursor-pointer p-1 transition hover:scale-110"
+                        >
+                          <Star
+                            className={`h-7 w-7 ${
+                              n <= stars ? 'fill-amber-400 text-amber-400' : 'text-zinc-300'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      value={comment}
+                      onChange={(e) => setComment(e.target.value)}
+                      rows={2}
+                      maxLength={500}
+                      placeholder="Tulis ulasan singkat (opsional)..."
+                      className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs text-[#111111]"
+                    />
+                    {ratingError && (
+                      <div className="text-center text-xs text-[#d32f2f]">{ratingError}</div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={submittingRating}
+                      className="w-full cursor-pointer rounded-lg bg-[#d32f2f] py-2.5 text-xs font-bold text-white hover:bg-[#b71c1c] disabled:opacity-60"
+                    >
+                      {submittingRating ? 'Mengirim...' : 'Kirim Rating'}
+                    </button>
+                  </form>
+                )}
+              </div>
             )}
           </div>
         )}

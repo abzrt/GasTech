@@ -126,7 +126,9 @@ service cloud.firestore {
     //   - status: string (required, 1..40 chars)
     //   - serviceType: string (required, 'RIDE' | 'SEND' | 'SHOP' | 'CHARTER')
     //   - areaName: string (required, 1..120 chars)
+    //   - courierId: string | null (optional, 1..128 chars)
     //   - courierName: string | null (optional, 1..120 chars)
+    //   - courierPhotoUrl: string | null (optional, valid http/https URL <= 2048 chars or base64 data:image URI <= 350000 chars)
     //   - courierLat: number | null (optional, -90..90)
     //   - courierLng: number | null (optional, -180..180)
     //   - courierPlate: string | null (optional, 0..30 chars)
@@ -161,6 +163,16 @@ service cloud.firestore {
     //   - createdBy: string (required, 1..128 chars, immutable)
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp | null (optional)
+    //
+    // Collection: orderRatings/{code}
+    // Document ID: order tracking code (1 customer rating per completed order)
+    // Fields:
+    //   - code: string (required, 1..64 chars, must equal doc ID, immutable)
+    //   - courierId: string | null (optional, 1..128 chars)
+    //   - courierName: string | null (optional, 1..120 chars)
+    //   - rating: int (required, 1..5)
+    //   - comment: string | null (optional, 0..500 chars)
+    //   - createdAt: timestamp (required, immutable)
     //
     // ===============================================================
 
@@ -413,8 +425,8 @@ service cloud.firestore {
 
     function isValidPublicTracking(data, code) {
       return data.keys().hasOnly([
-          'code', 'status', 'serviceType', 'areaName', 'courierName',
-          'courierLat', 'courierLng', 'courierPlate', 'updatedAt'
+          'code', 'status', 'serviceType', 'areaName', 'courierId', 'courierName',
+          'courierPhotoUrl', 'courierLat', 'courierLng', 'courierPlate', 'updatedAt'
         ]) &&
         data.keys().hasAll([
           'code', 'status', 'serviceType', 'areaName', 'updatedAt'
@@ -424,7 +436,12 @@ service cloud.firestore {
         isValidString(data.status, 1, 40) &&
         data.serviceType in ['RIDE', 'SEND', 'SHOP', 'CHARTER'] &&
         isValidString(data.areaName, 1, 120) &&
+        isValidNullableString(data, 'courierId', 1, 128) &&
         isValidNullableString(data, 'courierName', 1, 120) &&
+        (!('courierPhotoUrl' in data) || data.courierPhotoUrl == null ||
+          data.courierPhotoUrl == '' || isValidUrl(data.courierPhotoUrl) ||
+          (data.courierPhotoUrl is string && data.courierPhotoUrl.size() <= 350000 &&
+            data.courierPhotoUrl.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$"))) &&
         isValidNullableNumber(data, 'courierLat', -90, 90) &&
         isValidNullableNumber(data, 'courierLng', -180, 180) &&
         isValidNullableString(data, 'courierPlate', 0, 30) &&
@@ -474,6 +491,20 @@ service cloud.firestore {
         isValidString(data.createdBy, 1, 128) &&
         data.createdAt is timestamp &&
         isValidNullableTimestamp(data, 'updatedAt');
+    }
+
+    function isValidOrderRating(data, code) {
+      return data.keys().hasOnly([
+          'code', 'courierId', 'courierName', 'rating', 'comment', 'createdAt'
+        ]) &&
+        data.keys().hasAll(['code', 'rating', 'createdAt']) &&
+        isValidString(data.code, 1, 64) &&
+        data.code == code &&
+        isValidNullableString(data, 'courierId', 1, 128) &&
+        isValidNullableString(data, 'courierName', 1, 120) &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        isValidNullableString(data, 'comment', 0, 500) &&
+        data.createdAt is timestamp;
     }
 
     // ===============================================================
@@ -663,7 +694,21 @@ service cloud.firestore {
       allow delete: if isOperator();
     }
 
-    // 13. Default Deny: block all other paths.
+    // 13. Order Ratings: 1 customer rating per completed order code (submitted from /track without login);
+    //     public get by exact code, admins & active couriers may list, admin-only update/delete.
+    match /orderRatings/{code} {
+      allow get: if true;
+      allow list: if isAdmin() || isActiveCourier();
+      allow create: if isValidOrderRating(request.resource.data, code) &&
+        exists(/databases/$(database)/documents/publicTracking/$(code)) &&
+        get(/databases/$(database)/documents/publicTracking/$(code)).data.status == 'COMPLETED';
+      allow update: if isAdmin() &&
+        isValidOrderRating(request.resource.data, code) &&
+        areImmutableFieldsUnchanged(['code', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // 14. Default Deny: block all other paths.
     match /{document=**} {
       allow read, write: if false;
     }
