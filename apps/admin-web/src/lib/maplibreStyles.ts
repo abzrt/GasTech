@@ -14,10 +14,11 @@ const SATELLITE_STYLE: StyleSpecification = {
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
+      maxzoom: 17,
       attribution: '&copy; Esri',
     },
   },
-  layers: [{ id: 'esri-sat', type: 'raster', source: 'esriSat', minzoom: 0, maxzoom: 19 }],
+  layers: [{ id: 'esri-sat', type: 'raster', source: 'esriSat' }],
 };
 
 const HYBRID_STYLE: StyleSpecification = {
@@ -29,6 +30,7 @@ const HYBRID_STYLE: StyleSpecification = {
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
+      maxzoom: 17,
       attribution: '&copy; Esri',
     },
     esriRoads: {
@@ -37,6 +39,7 @@ const HYBRID_STYLE: StyleSpecification = {
         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
+      maxzoom: 16,
     },
     esriLabels: {
       type: 'raster',
@@ -44,19 +47,18 @@ const HYBRID_STYLE: StyleSpecification = {
         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
       ],
       tileSize: 256,
+      maxzoom: 16,
     },
   },
   layers: [
-    { id: 'esri-sat', type: 'raster', source: 'esriSat', minzoom: 0, maxzoom: 19 },
+    { id: 'esri-sat', type: 'raster', source: 'esriSat' },
     {
       id: 'esri-roads',
       type: 'raster',
       source: 'esriRoads',
-      minzoom: 0,
-      maxzoom: 19,
       paint: { 'raster-opacity': 0.9 },
     },
-    { id: 'esri-labels', type: 'raster', source: 'esriLabels', minzoom: 0, maxzoom: 19 },
+    { id: 'esri-labels', type: 'raster', source: 'esriLabels' },
   ],
 };
 
