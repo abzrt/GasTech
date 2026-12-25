@@ -18,14 +18,12 @@ export default function GabungPage() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const [apkUrl, setApkUrl] = useState('https://github.com/abzrt/GasTech/releases/latest');
-  const [apkVer, setApkVer] = useState('');
 
   useEffect(() => {
     fetch('https://api.github.com/repos/abzrt/GasTech/releases/latest')
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!json) return;
-        if (json.tag_name) setApkVer(String(json.tag_name));
         const asset = (json.assets ?? []).find((a: { name?: string }) =>
           (a.name ?? '').toLowerCase().endsWith('.apk'),
         );
@@ -101,7 +99,7 @@ export default function GabungPage() {
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#111111] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
               >
                 <Download className="h-4 w-4" />
-                Unduh APK GasTech Kurir {apkVer}
+                Unduh APK GasTech Kurir
               </a>
               <Link
                 href="/"
@@ -213,7 +211,7 @@ export default function GabungPage() {
             className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#d32f2f] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#b71c1c]"
           >
             <Download className="h-4 w-4" />
-            Unduh APK GasTech Kurir {apkVer}
+            Unduh APK GasTech Kurir
           </a>
         </div>
       </div>
