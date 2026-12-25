@@ -31,9 +31,11 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#111111] px-4">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#d32f2f] text-2xl font-bold text-white">
-            G
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="GasTech"
+            className="mx-auto mb-3 h-14 w-14 rounded-xl object-cover shadow"
+          />
           <h1 className="text-2xl font-bold text-[#111111]">
             Gas<span className="text-[#d32f2f]">Tech</span> Admin
           </h1>

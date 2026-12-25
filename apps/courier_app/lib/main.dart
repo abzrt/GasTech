@@ -117,6 +117,11 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.asset('assets/logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
+                  ),
+                  const SizedBox(height: 12),
                   RichText(
                     text: const TextSpan(
                       style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),

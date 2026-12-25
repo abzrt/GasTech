@@ -52,9 +52,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen bg-[#f4f4f5]">
       <aside className="flex w-60 flex-col bg-[#111111] text-white">
         <div className="flex h-16 items-center gap-2 border-b border-zinc-800 px-5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d32f2f] font-bold text-white">
-            G
-          </div>
+          <img src="/logo.jpg" alt="GasTech" className="h-8 w-8 rounded-lg object-cover" />
           <span className="text-xl font-bold tracking-tight">
             Gas<span className="text-[#d32f2f]">Tech</span>
           </span>

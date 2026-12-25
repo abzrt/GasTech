@@ -96,8 +96,10 @@ jobs:
             sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
           fi
 
-      - name: Install Flutter packages
-        run: flutter pub get
+      - name: Install Flutter packages & generate launcher icon
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
 
       - name: Build Release APK
         run: |
