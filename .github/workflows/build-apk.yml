@@ -135,15 +135,61 @@ jobs:
             fi
           fi
 
-          # Nama aplikasi & izin Internet + GPS di AndroidManifest.xml
+          # Nama aplikasi & semua perizinan penting di AndroidManifest.xml
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/android:label="gastech_courier"/android:label="GasTech Kurir"/' "$MANIFEST"
-          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
-            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' "$MANIFEST"
-          fi
-          if ! grep -q "android.permission.ACCESS_FINE_LOCATION" "$MANIFEST"; then
-            sed -i '/<application/i\    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.VIBRATE"/>' "$MANIFEST"
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text()
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>',
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>',
+              '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+              '<uses-permission android:name="android.permission.VIBRATE"/>',
+              '<uses-permission android:name="android.permission.CAMERA"/>',
+              '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
+              '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
+              '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+          ]
+          missing = [p for p in perms if p.split('"')[1] not in text]
+          if missing:
+              inject = "\n    ".join(missing) + "\n    <application"
+              text = text.replace("<application", inject, 1)
+              manifest_path.write_text(text)
+
+          # Tambah MethodChannel moveTaskToBack di MainActivity.kt agar APK bisa jalan di background saat ditutup
+          for kt in Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
+              pkg_line = next((l for l in kt.read_text().splitlines() if l.startswith("package ")), "package id.my.gastech.gastech_courier")
+              kt.write_text(f"""{pkg_line}
+
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {{
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "id.my.gastech/app_lifecycle")
+                      .setMethodCallHandler {{ call, result ->
+                          if (call.method == "moveToBackground") {{
+                              moveTaskToBack(true)
+                              result.success(true)
+                          }} else {{
+                              result.notImplemented()
+                          }}
+                      }}
+              }}
+          }}
+          """)
+          PY
 
       - name: Install Flutter packages & generate launcher icon + splash
         run: |

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -11,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'notifications_screen.dart';
+import 'permissions_helper.dart';
 import 'profile_tab.dart';
 import 'promo_tab.dart';
 import 'splash_screen.dart';
@@ -315,8 +317,51 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadReadBroadcasts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      requestAllEssentialPermissions();
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
     });
+  }
+
+  Future<void> _showExitDialog() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.power_settings_new, color: GasTechColors.red),
+            SizedBox(width: 8),
+            Expanded(child: Text('Keluar dari GasTech?')),
+          ],
+        ),
+        content: const Text(
+          'Aplikasi akan tetap berjalan di latar belakang agar GPS & orderan masuk tetap aktif.\n\n'
+          'Pilih "Latar Belakang" untuk meminimalkan aplikasi, atau "Keluar Paksa" untuk menutup sepenuhnya.',
+          style: TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Batal'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'background'),
+            child: const Text('Latar Belakang'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(minimumSize: const Size(110, 40)),
+            onPressed: () => Navigator.pop(ctx, 'exit'),
+            child: const Text('Keluar Paksa'),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'background') {
+      await moveAppToBackground();
+    } else if (choice == 'exit') {
+      _stopGpsStream();
+      await SystemNavigator.pop();
+      exit(0);
+    }
   }
 
   Future<void> _loadReadBroadcasts() async {
@@ -377,11 +422,24 @@ class _HomeScreenState extends State<HomeScreen> {
         'lastSeenAt': FieldValue.serverTimestamp(),
       });
 
+      final LocationSettings locationSettings = defaultTargetPlatform == TargetPlatform.android
+          ? AndroidSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 15,
+              intervalDuration: const Duration(seconds: 10),
+              foregroundNotificationConfig: const ForegroundNotificationConfig(
+                notificationTitle: 'GasTech Kurir Aktif',
+                notificationText: 'GPS & pencarian order berjalan di latar belakang',
+                enableWakeLock: true,
+              ),
+            )
+          : const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 15,
+            );
+
       _gpsSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 15,
-        ),
+        locationSettings: locationSettings,
       ).listen((pos) async {
         await docRef.update({
           'lastLat': pos.latitude,
@@ -537,9 +595,14 @@ class _HomeScreenState extends State<HomeScreen> {
               }
             }
 
-            return Scaffold(
-              appBar: AppBar(
-                title: const Text('GasTech Kurir'),
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _showExitDialog();
+              },
+              child: Scaffold(
+                appBar: AppBar(
+                  title: const Text('GasTech Kurir'),
                 actions: [
                   IconButton(
                     onPressed: openNotifications,
@@ -607,6 +670,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
                 ],
               ),
+            ),
             );
           },
         );

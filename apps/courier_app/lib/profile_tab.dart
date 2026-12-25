@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'permissions_helper.dart';
 import 'theme.dart';
 import 'updater.dart';
 
@@ -638,6 +639,14 @@ class _ProfileTabState extends State<ProfileTab> {
         Card(
           child: Column(
             children: [
+              ListTile(
+                leading: const Icon(Icons.verified_user_outlined, color: GasTechColors.red),
+                title: const Text('Perizinan Aplikasi'),
+                subtitle: const Text('GPS, lokasi latar belakang, notifikasi, kamera & baterai'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showPermissionsSheet(context),
+              ),
+              const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.lock_outline, color: GasTechColors.red),
                 title: const Text('Ganti Password'),
