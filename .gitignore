@@ -12,3 +12,4 @@ apps/courier_app/.flutter-plugins*
 apps/courier_app/android/local.properties
 apps/courier_app/android/key.properties
 *.jks
+keystore-secrets.txt

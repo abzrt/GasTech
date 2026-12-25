@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versi rilis (tanpa huruf v, contoh: 1.0.0)'
+        description: 'Versi rilis (tanpa huruf v, contoh: 1.0.3)'
         required: true
-        default: '1.0.0'
+        default: '1.0.3'
       notes:
         description: 'Catatan rilis untuk kurir'
         required: false
@@ -54,8 +54,13 @@ jobs:
           echo "tag=v$RAW" >> "$GITHUB_OUTPUT"
           echo "build_number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
-      - name: Generate Android project & configure Firebase
+      - name: Generate Android project & configure Firebase + Signing
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org id.my.gastech --project-name gastech_courier .
@@ -64,7 +69,7 @@ jobs:
           # Salin google-services.json
           cp google-services.json android/app/google-services.json
 
-          # Tambah Google Services plugin ke settings.gradle / settings.gradle.kts
+          # Tambah Google Services plugin ke settings.gradle(.kts)
           if [ -f "android/settings.gradle.kts" ]; then
             if ! grep -q "com.google.gms.google-services" android/settings.gradle.kts; then
               sed -i '/id("org.jetbrains.kotlin.android")/a\    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts
@@ -89,7 +94,48 @@ jobs:
             sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle
           fi
 
-          # Nama aplikasi & izin Internet di AndroidManifest.xml
+          # Konfigurasi Release Keystore tetap agar APK bisa langsung ditimpa saat update
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+            if [ -f "android/app/build.gradle.kts" ]; then
+              python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          text = p.read_text()
+          header = """import java.util.Properties
+          import java.io.FileInputStream
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+          """
+          if "keystoreProperties" not in text:
+              text = header + "\n" + text
+          signing_block = """    signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties.getProperty("keyAlias")
+                      keyPassword = keystoreProperties.getProperty("keyPassword")
+                      storeFile = file(keystoreProperties.getProperty("storeFile"))
+                      storePassword = keystoreProperties.getProperty("storePassword")
+                  }
+              }
+              buildTypes {"""
+          text = text.replace("    buildTypes {", signing_block, 1)
+          text = text.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          p.write_text(text)
+          PY
+            fi
+          fi
+
+          # Nama aplikasi & izin Internet + GPS di AndroidManifest.xml
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/android:label="gastech_courier"/android:label="GasTech Kurir"/' "$MANIFEST"
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
