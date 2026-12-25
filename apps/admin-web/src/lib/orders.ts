@@ -174,6 +174,9 @@ export async function syncPublicTracking(info: {
   serviceType: ServiceType;
   areaName: string;
   courierName?: string | null;
+  courierPlate?: string | null;
+  courierLat?: number | null;
+  courierLng?: number | null;
 }) {
   try {
     await setDoc(
@@ -184,6 +187,9 @@ export async function syncPublicTracking(info: {
         serviceType: info.serviceType,
         areaName: info.areaName,
         courierName: info.courierName ?? null,
+        ...(info.courierPlate !== undefined ? { courierPlate: info.courierPlate } : {}),
+        ...(info.courierLat !== undefined ? { courierLat: info.courierLat } : {}),
+        ...(info.courierLng !== undefined ? { courierLng: info.courierLng } : {}),
         updatedAt: serverTimestamp(),
       },
       { merge: true },

@@ -80,6 +80,8 @@ Future<void> syncPublicTracking({
   required String serviceType,
   required String areaName,
   String? courierName,
+  double? courierLat,
+  double? courierLng,
 }) async {
   if (code.isEmpty) return;
   try {
@@ -89,6 +91,8 @@ Future<void> syncPublicTracking({
       'serviceType': serviceType,
       'areaName': areaName.isEmpty ? 'Pulau Nunukan' : areaName,
       'courierName': courierName,
+      if (courierLat != null) 'courierLat': courierLat,
+      if (courierLng != null) 'courierLng': courierLng,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   } catch (_) {}
@@ -306,12 +310,37 @@ class _HomeScreenState extends State<HomeScreen> {
           accuracy: LocationAccuracy.high,
           distanceFilter: 15,
         ),
-      ).listen((pos) {
-        docRef.update({
+      ).listen((pos) async {
+        await docRef.update({
           'lastLat': pos.latitude,
           'lastLng': pos.longitude,
           'lastSeenAt': FieldValue.serverTimestamp(),
         });
+        // Mirror posisi kurir ke publicTracking untuk order yang sedang aktif
+        try {
+          final activeSnap = await FirebaseFirestore.instance
+              .collection('orders')
+              .where('courierId', isEqualTo: widget.uid)
+              .orderBy('createdAt', descending: true)
+              .limit(3)
+              .get();
+          for (final d in activeSnap.docs) {
+            final o = d.data();
+            final st = (o['status'] ?? '').toString();
+            if (st != 'COMPLETED' && st != 'CANCELLED') {
+              await syncPublicTracking(
+                code: (o['code'] ?? '').toString(),
+                status: st,
+                serviceType: (o['serviceType'] ?? 'RIDE').toString(),
+                areaName: (o['areaName'] ?? 'Pulau Nunukan').toString(),
+                courierName: o['courierName']?.toString(),
+                courierLat: pos.latitude,
+                courierLng: pos.longitude,
+              );
+              break;
+            }
+          }
+        } catch (_) {}
       });
     } catch (_) {}
   }

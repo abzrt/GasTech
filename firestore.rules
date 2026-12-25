@@ -125,6 +125,9 @@ service cloud.firestore {
     //   - serviceType: string (required, 'RIDE' | 'SEND' | 'SHOP')
     //   - areaName: string (required, 1..120 chars)
     //   - courierName: string | null (optional, 1..120 chars)
+    //   - courierLat: number | null (optional, -90..90)
+    //   - courierLng: number | null (optional, -180..180)
+    //   - courierPlate: string | null (optional, 0..30 chars)
     //   - updatedAt: timestamp (required)
     //
     // ===============================================================
@@ -374,7 +377,8 @@ service cloud.firestore {
 
     function isValidPublicTracking(data, code) {
       return data.keys().hasOnly([
-          'code', 'status', 'serviceType', 'areaName', 'courierName', 'updatedAt'
+          'code', 'status', 'serviceType', 'areaName', 'courierName',
+          'courierLat', 'courierLng', 'courierPlate', 'updatedAt'
         ]) &&
         data.keys().hasAll([
           'code', 'status', 'serviceType', 'areaName', 'updatedAt'
@@ -385,6 +389,9 @@ service cloud.firestore {
         data.serviceType in ['RIDE', 'SEND', 'SHOP'] &&
         isValidString(data.areaName, 1, 120) &&
         isValidNullableString(data, 'courierName', 1, 120) &&
+        isValidNullableNumber(data, 'courierLat', -90, 90) &&
+        isValidNullableNumber(data, 'courierLng', -180, 180) &&
+        isValidNullableString(data, 'courierPlate', 0, 30) &&
         data.updatedAt is timestamp;
     }
 

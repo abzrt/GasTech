@@ -30,7 +30,7 @@ import {
 } from '@/lib/places';
 import { getFirebaseDb } from '@/lib/firebase';
 import { parseLocation } from '@/lib/geo';
-import { STATUS_LABEL, type OrderDoc } from '@/lib/orders';
+import { STATUS_LABEL, syncPublicTracking, type OrderDoc } from '@/lib/orders';
 
 const LiveTrackerMap = dynamic(
   () => import('@/components/LiveTrackerMap').then((m) => m.LiveTrackerMap),
@@ -223,6 +223,19 @@ export default function TrackerPage() {
       lastSeenAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    const activeOrd = orderByCourier.get(target.id);
+    if (activeOrd) {
+      await syncPublicTracking({
+        code: activeOrd.code,
+        status: activeOrd.status,
+        serviceType: activeOrd.serviceType,
+        areaName: activeOrd.areaName,
+        courierName: target.name,
+        courierPlate: target.plate ?? null,
+        courierLat: nextLat,
+        courierLng: nextLng,
+      });
+    }
     setFocusPoint({ lat: nextLat, lng: nextLng, zoom: 15 });
     setMsg(`Posisi simulasi ${target.name} diperbarui ke ${nextLat}, ${nextLng}`);
   }

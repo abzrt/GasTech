@@ -1,11 +1,25 @@
 'use client';
 
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { CheckCircle2, Clock, Bike } from 'lucide-react';
+import { ArrowLeft, Bike, CheckCircle2, Clock, MapPin } from 'lucide-react';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { SERVICE_LABEL, STATUS_LABEL, type OrderStatus, type ServiceType } from '@/lib/orders';
+
+const TrackMiniMap = dynamic(
+  () => import('@/components/TrackMiniMap').then((m) => m.TrackMiniMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-56 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-xs text-zinc-400">
+        Memuat peta posisi kurir...
+      </div>
+    ),
+  },
+);
 
 interface PublicTrackingDoc {
   code: string;
@@ -13,6 +27,9 @@ interface PublicTrackingDoc {
   serviceType: ServiceType;
   areaName: string;
   courierName?: string | null;
+  courierPlate?: string | null;
+  courierLat?: number | null;
+  courierLng?: number | null;
 }
 
 const STEPS: OrderStatus[] = ['SEARCHING', 'ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED', 'COMPLETED'];
@@ -51,10 +68,19 @@ function TrackContent() {
   }
 
   const currentIdx = data ? STEPS.indexOf(data.status) : -1;
+  const hasGps =
+    data && typeof data.courierLat === 'number' && typeof data.courierLng === 'number';
 
   return (
-    <div className="min-h-screen bg-[#111111] px-4 py-10 text-white">
+    <div className="min-h-screen bg-[#111111] px-4 py-8 text-white">
       <div className="mx-auto max-w-md">
+        <Link
+          href="/"
+          className="mb-4 inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Beranda GasTech
+        </Link>
+
         <div className="mb-6 text-center">
           <img
             src="/logo.jpg"
@@ -65,7 +91,7 @@ function TrackContent() {
             Gas<span className="text-[#d32f2f]">Tech</span> Tracking
           </h1>
           <p className="mt-1 text-xs text-zinc-400">
-            Lacak status pesanan kurir Anda secara realtime • gastech.my.id
+            Lacak status &amp; posisi kurir Anda secara realtime • gastech.my.id
           </p>
         </div>
 
@@ -91,7 +117,7 @@ function TrackContent() {
         )}
 
         {data && (
-          <div className="rounded-2xl bg-white p-6 text-[#111111] shadow-xl">
+          <div className="rounded-2xl bg-white p-5 text-[#111111] shadow-xl">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
               <div>
                 <div className="text-xs text-zinc-500">Kode Pesanan</div>
@@ -102,7 +128,7 @@ function TrackContent() {
               </span>
             </div>
 
-            <div className="my-4 space-y-1 text-sm">
+            <div className="my-4 space-y-1.5 text-sm">
               <div className="flex justify-between">
                 <span className="text-zinc-500">Layanan</span>
                 <span className="font-semibold">
@@ -117,17 +143,33 @@ function TrackContent() {
                 <span className="text-zinc-500">Kurir</span>
                 <span className="inline-flex items-center gap-1 font-semibold">
                   <Bike className="h-4 w-4 text-[#d32f2f]" />
-                  {data.courierName || 'Sedang mencarikan kurir...'}
+                  {data.courierName
+                    ? `${data.courierName}${data.courierPlate ? ` (${data.courierPlate})` : ''}`
+                    : 'Sedang mencarikan kurir...'}
                 </span>
               </div>
             </div>
+
+            {/* Peta mini posisi kurir realtime */}
+            {hasGps && data.status !== 'COMPLETED' && data.status !== 'CANCELLED' && (
+              <div className="mb-4">
+                <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-[#d32f2f]">
+                  <MapPin className="h-3.5 w-3.5" /> Posisi Kurir Realtime
+                </div>
+                <TrackMiniMap
+                  lat={data.courierLat!}
+                  lng={data.courierLng!}
+                  courierName={data.courierName}
+                />
+              </div>
+            )}
 
             {data.status === 'CANCELLED' ? (
               <div className="rounded-lg bg-red-50 p-3 text-center text-xs font-semibold text-[#d32f2f]">
                 Pesanan ini telah dibatalkan.
               </div>
             ) : (
-              <ol className="mt-5 space-y-3 border-t border-zinc-100 pt-4">
+              <ol className="mt-4 space-y-3 border-t border-zinc-100 pt-4">
                 {STEPS.map((st, idx) => {
                   const done = currentIdx >= idx;
                   return (
