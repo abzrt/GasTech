@@ -11,7 +11,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Plus } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
@@ -141,13 +141,24 @@ export default function CouriersPage() {
           <h1 className="text-2xl font-bold text-[#111111]">Manajemen Kurir</h1>
           <p className="text-sm text-zinc-500">Daftar kurir motor dan mobil GasTech (realtime)</p>
         </div>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-2 rounded-lg bg-[#d32f2f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#b71c1c]"
-        >
-          <Plus className="h-4 w-4" />
-          Tambah Kurir
-        </button>
+        <div className="flex items-center gap-2">
+          <a
+            href="https://github.com/abzrt/GasTech/releases/latest"
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-semibold text-[#111111] hover:bg-zinc-50"
+          >
+            <Download className="h-4 w-4 text-[#d32f2f]" />
+            APK Kurir
+          </a>
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="flex items-center gap-2 rounded-lg bg-[#d32f2f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#b71c1c]"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Kurir
+          </button>
+        </div>
       </div>
 
       {applications.length > 0 && (

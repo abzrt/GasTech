@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download } from 'lucide-react';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { normalizePhone } from '@/lib/geo';
 
@@ -17,6 +17,22 @@ export default function GabungPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const [apkUrl, setApkUrl] = useState('https://github.com/abzrt/GasTech/releases/latest');
+  const [apkVer, setApkVer] = useState('');
+
+  useEffect(() => {
+    fetch('https://api.github.com/repos/abzrt/GasTech/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json) return;
+        if (json.tag_name) setApkVer(String(json.tag_name));
+        const asset = (json.assets ?? []).find((a: { name?: string }) =>
+          (a.name ?? '').toLowerCase().endsWith('.apk'),
+        );
+        if (asset?.browser_download_url) setApkUrl(String(asset.browser_download_url));
+      })
+      .catch(() => {});
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -77,12 +93,23 @@ export default function GabungPage() {
               Terima kasih <strong>{name}</strong>. Admin GasTech akan menghubungi nomor WhatsApp
               Anda untuk verifikasi dan aktivasi akun APK Kurir.
             </p>
-            <Link
-              href="/"
-              className="mt-5 inline-block rounded-lg bg-[#d32f2f] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#b71c1c]"
-            >
-              Kembali ke Beranda
-            </Link>
+            <div className="mt-5 flex flex-col gap-2">
+              <a
+                href={apkUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#111111] px-5 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
+              >
+                <Download className="h-4 w-4" />
+                Unduh APK GasTech Kurir {apkVer}
+              </a>
+              <Link
+                href="/"
+                className="inline-block rounded-lg bg-[#d32f2f] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#b71c1c]"
+              >
+                Kembali ke Beranda
+              </Link>
+            </div>
           </div>
         ) : (
           <form onSubmit={onSubmit} className="space-y-4 rounded-2xl bg-white p-6 text-[#111111]">
@@ -172,6 +199,23 @@ export default function GabungPage() {
             </button>
           </form>
         )}
+
+        {/* Kartu Unduh APK Kurir Android */}
+        <div className="mt-5 rounded-2xl border border-zinc-800 bg-zinc-900 p-5 text-center">
+          <div className="text-sm font-bold text-white">Sudah Terdaftar sebagai Kurir?</div>
+          <p className="mt-1 text-xs text-zinc-400">
+            Unduh langsung aplikasi Android GasTech Kurir versi terbaru di bawah ini.
+          </p>
+          <a
+            href={apkUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#d32f2f] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#b71c1c]"
+          >
+            <Download className="h-4 w-4" />
+            Unduh APK GasTech Kurir {apkVer}
+          </a>
+        </div>
       </div>
     </div>
   );
