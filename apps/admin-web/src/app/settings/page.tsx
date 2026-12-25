@@ -66,8 +66,9 @@ export default function SettingsPage() {
           onChange={(v) => setData({ ...data, commissionPercent: v })}
         />
         <NumberField
-          label="Batas Saldo Minus Kurir (Rp, contoh: -20000)"
+          label="Batas Saldo Minus Kurir (Rp, contoh: -20.000)"
           value={data.courierMinBalance}
+          allowNegative
           onChange={(v) => setData({ ...data, courierMinBalance: v })}
         />
         <NumberField
@@ -114,23 +115,55 @@ export default function SettingsPage() {
   );
 }
 
+function formatIdNumber(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return Math.trunc(n).toLocaleString('id-ID');
+}
+
 function NumberField({
   label,
   value,
+  allowNegative = false,
   onChange,
 }: {
   label: string;
   value: number;
+  allowNegative?: boolean;
   onChange: (v: number) => void;
 }) {
+  const [text, setText] = useState(() => formatIdNumber(value));
+
+  useEffect(() => {
+    const parsed = Number(text.replace(/\./g, ''));
+    if (text === '-' && allowNegative) return;
+    if (Number.isNaN(parsed) || parsed !== value) {
+      setText(formatIdNumber(value));
+    }
+  }, [value, allowNegative, text]);
+
+  function handleChange(raw: string) {
+    const isNeg = allowNegative && raw.trim().startsWith('-');
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (!digits) {
+      setText(isNeg ? '-' : '');
+      onChange(0);
+      return;
+    }
+    const num = Number(digits) * (isNeg ? -1 : 1);
+    setText(formatIdNumber(num));
+    onChange(num);
+  }
+
   return (
     <div>
       <label className="mb-1 block text-xs font-medium text-zinc-700">{label}</label>
       <input
-        type="number"
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+        type="text"
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={() => setText(formatIdNumber(value))}
+        className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm tabular-nums"
       />
     </div>
   );
