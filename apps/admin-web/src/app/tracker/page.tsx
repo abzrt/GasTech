@@ -1,12 +1,35 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { ExternalLink, Navigation, RefreshCw } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  serverTimestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  Navigation,
+  Plus,
+  RefreshCw,
+  Store,
+  Trash2,
+} from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
-import type { TrackerCourier } from '@/components/LiveTrackerMap';
+import {
+  PLACE_CATEGORY_META,
+  type MapPlace,
+  type PlaceCategory,
+  type TrackerCourier,
+} from '@/lib/places';
 import { getFirebaseDb } from '@/lib/firebase';
+import { parseLocation } from '@/lib/geo';
 import { STATUS_LABEL, type OrderDoc } from '@/lib/orders';
 
 const LiveTrackerMap = dynamic(
@@ -21,12 +44,39 @@ const LiveTrackerMap = dynamic(
   },
 );
 
+function mapOsmCategory(tags: Record<string, string>): PlaceCategory {
+  if (['restaurant', 'cafe', 'fast_food', 'food_court', 'ice_cream'].includes(tags.amenity)) {
+    return 'FOOD';
+  }
+  if (tags.amenity === 'fuel') return 'FUEL';
+  if (['hospital', 'clinic', 'pharmacy', 'doctors'].includes(tags.amenity)) return 'HEALTH';
+  if (tags.shop) return 'SHOP';
+  return 'OTHER';
+}
+
 export default function TrackerPage() {
   const [couriers, setCouriers] = useState<TrackerCourier[]>([]);
   const [orders, setOrders] = useState<OrderDoc[]>([]);
+  const [customPlaces, setCustomPlaces] = useState<MapPlace[]>([]);
+  const [osmPlaces, setOsmPlaces] = useState<MapPlace[]>([]);
+
+  const [panelTab, setPanelTab] = useState<'COURIERS' | 'PLACES'>('COURIERS');
   const [onlyOnline, setOnlyOnline] = useState(false);
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const [showPlaces, setShowPlaces] = useState(true);
+  const [placeCat, setPlaceCat] = useState<'ALL' | PlaceCategory>('ALL');
+  const [placeSearch, setPlaceSearch] = useState('');
+  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; zoom?: number } | null>(
+    null,
+  );
+  const [loadingOsm, setLoadingOsm] = useState(false);
   const [msg, setMsg] = useState('');
+
+  // Form tambah tempat custom
+  const [showAddPlace, setShowAddPlace] = useState(false);
+  const [placeName, setPlaceName] = useState('');
+  const [placeCategory, setPlaceCategory] = useState<PlaceCategory>('FOOD');
+  const [placeAddress, setPlaceAddress] = useState('');
+  const [placeCoord, setPlaceCoord] = useState('');
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -38,9 +88,26 @@ export default function TrackerPage() {
     const u2 = onSnapshot(collection(db, 'orders'), (snap) =>
       setOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OrderDoc, 'id'>) }))),
     );
+    const u3 = onSnapshot(collection(db, 'places'), (snap) =>
+      setCustomPlaces(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            name: String(data.name ?? ''),
+            category: (data.category as PlaceCategory) ?? 'OTHER',
+            lat: Number(data.lat),
+            lng: Number(data.lng),
+            address: data.address ?? null,
+            source: 'custom',
+          };
+        }),
+      ),
+    );
     return () => {
       u1();
       u2();
+      u3();
     };
   }, []);
 
@@ -52,9 +119,92 @@ export default function TrackerPage() {
 
   const visibleCouriers = onlyOnline ? couriers.filter((c) => c.isOnline) : couriers;
   const onlineCount = couriers.filter((c) => c.isOnline).length;
-  const withGpsCount = couriers.filter(
-    (c) => typeof c.lastLat === 'number' && typeof c.lastLng === 'number',
-  ).length;
+
+  const allPlaces = useMemo(() => [...customPlaces, ...osmPlaces], [customPlaces, osmPlaces]);
+  const filteredPlaces = useMemo(() => {
+    const q = placeSearch.trim().toLowerCase();
+    return allPlaces.filter((p) => {
+      if (placeCat !== 'ALL' && p.category !== placeCat) return false;
+      if (q && !p.name.toLowerCase().includes(q) && !(p.address ?? '').toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [allPlaces, placeCat, placeSearch]);
+
+  async function loadOsmPlaces() {
+    setLoadingOsm(true);
+    setMsg('');
+    try {
+      // Bounding box Pulau Nunukan & Sebatik
+      const query = `[out:json][timeout:20];(
+        node["amenity"~"restaurant|cafe|fast_food|fuel|hospital|clinic|pharmacy|marketplace|ferry_terminal"](4.00,117.55,4.18,117.95);
+        node["shop"](4.00,117.55,4.18,117.95);
+      );out body 120;`;
+      const res = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        body: 'data=' + encodeURIComponent(query),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+      if (!res.ok) throw new Error('Server peta OpenStreetMap sedang sibuk, coba lagi sebentar.');
+      const json = (await res.json()) as {
+        elements?: { id: number; lat?: number; lon?: number; tags?: Record<string, string> }[];
+      };
+      const items: MapPlace[] = [];
+      for (const el of json.elements ?? []) {
+        const name = el.tags?.name?.trim();
+        if (!name || typeof el.lat !== 'number' || typeof el.lon !== 'number') continue;
+        items.push({
+          id: `osm-${el.id}`,
+          name,
+          category: mapOsmCategory(el.tags ?? {}),
+          lat: Number(el.lat.toFixed(6)),
+          lng: Number(el.lon.toFixed(6)),
+          address: el.tags?.['addr:street'] ?? el.tags?.shop ?? el.tags?.amenity ?? null,
+          source: 'osm',
+        });
+      }
+      setOsmPlaces(items);
+      setShowPlaces(true);
+      setPanelTab('PLACES');
+      setMsg(`Berhasil memuat ${items.length} tempat/toko dari peta OpenStreetMap Nunukan.`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Gagal memuat tempat dari OpenStreetMap');
+    } finally {
+      setLoadingOsm(false);
+    }
+  }
+
+  async function onAddPlace(e: FormEvent) {
+    e.preventDefault();
+    const pt = parseLocation(placeCoord);
+    if (!pt) {
+      setMsg('Koordinat tidak valid. Klik langsung di peta atau tempel koordinat / link Google Maps.');
+      return;
+    }
+    try {
+      await addDoc(collection(getFirebaseDb(), 'places'), {
+        name: placeName.trim(),
+        category: placeCategory,
+        lat: pt.lat,
+        lng: pt.lng,
+        address: placeAddress.trim() || null,
+        createdAt: serverTimestamp(),
+      });
+      setPlaceName('');
+      setPlaceAddress('');
+      setPlaceCoord('');
+      setShowAddPlace(false);
+      setFocusPoint({ lat: pt.lat, lng: pt.lng, zoom: 16 });
+      setMsg('Tempat baru berhasil ditambahkan ke peta GasTech!');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Gagal menambahkan tempat');
+    }
+  }
+
+  async function onDeletePlace(id: string) {
+    await deleteDoc(doc(getFirebaseDb(), 'places', id));
+  }
 
   async function simulateMove() {
     const target = couriers.find((c) => c.status === 'ACTIVE' && c.isOnline) ?? couriers[0];
@@ -73,37 +223,51 @@ export default function TrackerPage() {
       lastSeenAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    setFocusId(target.id);
+    setFocusPoint({ lat: nextLat, lng: nextLng, zoom: 15 });
     setMsg(`Posisi simulasi ${target.name} diperbarui ke ${nextLat}, ${nextLng}`);
+  }
+
+  function copyCoord(lat: number, lng: number, name: string) {
+    navigator.clipboard?.writeText(`${lat}, ${lng}`);
+    setMsg(`Koordinat ${name} (${lat}, ${lng}) disalin — siap tempel di Order WA!`);
   }
 
   return (
     <AdminShell>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#111111]">Live Tracker Kurir</h1>
+          <h1 className="text-2xl font-bold text-[#111111]">Live Tracker & Peta Tempat</h1>
           <p className="text-sm text-zinc-500">
-            Pantau posisi GPS kurir dan rute order aktif secara realtime di Kabupaten Nunukan.
+            Pantau kurir realtime beserta daftar toko, tempat makan, SPBU, dan lokasi penting di
+            Nunukan.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void simulateMove()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50"
+            disabled={loadingOsm}
+            onClick={() => void loadOsmPlaces()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
           >
-            <RefreshCw className="h-3.5 w-3.5" /> Simulasi Gerak GPS
+            <Download className="h-3.5 w-3.5" />
+            {loadingOsm ? 'Memuat...' : 'Muat Toko & Makan (OSM)'}
           </button>
           <button
             type="button"
-            onClick={() => setOnlyOnline((v) => !v)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold ${
-              onlyOnline
-                ? 'bg-[#d32f2f] text-white'
-                : 'border border-zinc-300 bg-white text-zinc-700'
-            }`}
+            onClick={() => {
+              setPanelTab('PLACES');
+              setShowAddPlace((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#d32f2f] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#b71c1c]"
           >
-            {onlyOnline ? 'Tampilkan Semua' : 'Hanya Online'}
+            <Plus className="h-3.5 w-3.5" /> Tambah Tempat
+          </button>
+          <button
+            type="button"
+            onClick={() => void simulateMove()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Simulasi GPS
           </button>
         </div>
       </div>
@@ -115,6 +279,63 @@ export default function TrackerPage() {
             Tutup
           </button>
         </div>
+      )}
+
+      {showAddPlace && (
+        <form
+          onSubmit={onAddPlace}
+          className="mb-4 grid gap-3 rounded-xl border-2 border-[#d32f2f] bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
+        >
+          <input
+            required
+            placeholder="Nama toko / tempat makan *"
+            value={placeName}
+            onChange={(e) => setPlaceName(e.target.value)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+          />
+          <select
+            value={placeCategory}
+            onChange={(e) => setPlaceCategory(e.target.value as PlaceCategory)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+          >
+            <option value="FOOD">🍽️ Tempat Makan</option>
+            <option value="SHOP">🛍️ Toko / Warung</option>
+            <option value="FUEL">⛽ SPBU</option>
+            <option value="HEALTH">🏥 Kesehatan</option>
+            <option value="OTHER">📍 Lainnya</option>
+          </select>
+          <input
+            placeholder="Alamat / patokan (opsional)"
+            value={placeAddress}
+            onChange={(e) => setPlaceAddress(e.target.value)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+          />
+          <input
+            required
+            placeholder="Klik di peta atau tempel koordinat *"
+            value={placeCoord}
+            onChange={(e) => setPlaceCoord(e.target.value)}
+            className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="flex-1 rounded-lg bg-[#d32f2f] px-3 py-2 text-xs font-semibold text-white hover:bg-[#b71c1c]"
+            >
+              Simpan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddPlace(false)}
+              className="rounded-lg border border-zinc-300 px-3 py-2 text-xs"
+            >
+              Batal
+            </button>
+          </div>
+          <div className="text-[11px] text-[#d32f2f] sm:col-span-2 lg:col-span-5">
+            Tips: klik langsung titik lokasi di peta di bawah untuk mengisi koordinat otomatis.
+          </div>
+        </form>
       )}
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
@@ -129,8 +350,17 @@ export default function TrackerPage() {
           <div className="text-xl font-bold text-[#d32f2f]">{activeOrders.length} order</div>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
-          <div className="text-xs text-zinc-500">GPS Terdeteksi</div>
-          <div className="text-xl font-bold text-[#111111]">{withGpsCount} kurir</div>
+          <div className="text-xs text-zinc-500">Tempat & Toko di Peta</div>
+          <div className="text-xl font-bold text-[#111111]">
+            {allPlaces.length} lokasi{' '}
+            <button
+              type="button"
+              onClick={() => setShowPlaces((v) => !v)}
+              className="ml-2 text-xs font-semibold text-[#d32f2f] underline"
+            >
+              {showPlaces ? 'Sembunyikan' : 'Tampilkan'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -139,87 +369,206 @@ export default function TrackerPage() {
           <LiveTrackerMap
             couriers={visibleCouriers}
             activeOrders={activeOrders}
-            focusCourierId={focusId}
+            places={filteredPlaces}
+            showPlaces={showPlaces}
+            focusPoint={focusPoint}
+            pickMode={showAddPlace}
+            onMapClick={(lat, lng) => setPlaceCoord(`${lat}, ${lng}`)}
           />
           <div className="mt-2 flex flex-wrap gap-4 text-xs text-zinc-500">
             <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-600" /> Online (Siaga)
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-600" /> Online
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#d32f2f]" /> Sedang Antar Order
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#d32f2f]" /> Sedang Antar
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-zinc-500" /> Offline
-            </span>
+            <span>🍽️ Makan</span>
+            <span>🛍️ Toko</span>
+            <span>⛽ SPBU</span>
+            <span>🏥 Kesehatan</span>
           </div>
         </div>
 
-        <div className="max-h-[560px] space-y-2.5 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4 lg:col-span-4">
-          <div className="flex items-center gap-1.5 text-sm font-bold text-[#111111]">
-            <Navigation className="h-4 w-4 text-[#d32f2f]" /> Daftar Kurir ({visibleCouriers.length})
+        <div className="flex max-h-[560px] flex-col rounded-xl border border-zinc-200 bg-white lg:col-span-4">
+          {/* Switcher Tab Panel Kanan */}
+          <div className="grid grid-cols-2 border-b border-zinc-200 p-1.5">
+            <button
+              type="button"
+              onClick={() => setPanelTab('COURIERS')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold ${
+                panelTab === 'COURIERS' ? 'bg-[#111111] text-white' : 'text-zinc-600'
+              }`}
+            >
+              <Navigation className="h-3.5 w-3.5" /> Kurir ({visibleCouriers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPanelTab('PLACES')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold ${
+                panelTab === 'PLACES' ? 'bg-[#d32f2f] text-white' : 'text-zinc-600'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" /> Tempat ({filteredPlaces.length})
+            </button>
           </div>
-          {visibleCouriers.length === 0 && (
-            <div className="py-8 text-center text-xs text-zinc-400">Tidak ada kurir.</div>
-          )}
-          {visibleCouriers.map((c) => {
-            const ord = orderByCourier.get(c.id);
-            const hasGps = typeof c.lastLat === 'number' && typeof c.lastLng === 'number';
-            return (
-              <div
-                key={c.id}
-                onClick={() => hasGps && setFocusId(c.id)}
-                className={`rounded-lg border p-3 transition ${
-                  focusId === c.id
-                    ? 'border-[#d32f2f] bg-red-50/40'
-                    : 'border-zinc-200 hover:border-zinc-400'
-                } ${hasGps ? 'cursor-pointer' : 'opacity-75'}`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold text-[#111111]">
-                    {c.vehicleType === 'CAR' ? '🚗 ' : '🛵 '}
-                    {c.name}
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      ord
-                        ? 'bg-[#d32f2f] text-white'
-                        : c.isOnline
-                          ? 'bg-green-100 text-green-700'
-                          : 'bg-zinc-100 text-zinc-500'
+
+          {panelTab === 'COURIERS' ? (
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setOnlyOnline((v) => !v)}
+                  className="text-xs font-semibold text-[#d32f2f]"
+                >
+                  {onlyOnline ? 'Tampilkan Semua Kurir' : 'Filter Online Saja'}
+                </button>
+              </div>
+              {visibleCouriers.length === 0 && (
+                <div className="py-8 text-center text-xs text-zinc-400">Tidak ada kurir.</div>
+              )}
+              {visibleCouriers.map((c) => {
+                const ord = orderByCourier.get(c.id);
+                const hasGps = typeof c.lastLat === 'number' && typeof c.lastLng === 'number';
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() =>
+                      hasGps && setFocusPoint({ lat: c.lastLat!, lng: c.lastLng!, zoom: 15 })
+                    }
+                    className={`rounded-lg border border-zinc-200 p-3 transition hover:border-zinc-400 ${
+                      hasGps ? 'cursor-pointer' : 'opacity-75'
                     }`}
                   >
-                    {ord ? 'ANTAR' : c.isOnline ? 'ONLINE' : 'OFFLINE'}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-xs text-zinc-500">
-                  {c.plate || '-'} • {c.phone}
-                </div>
-                {ord && (
-                  <div className="mt-1.5 rounded bg-zinc-900 px-2 py-1 text-[11px] text-white">
-                    {ord.code} • {STATUS_LABEL[ord.status] ?? ord.status}
+                    <div className="flex items-center justify-between">
+                      <div className="font-semibold text-[#111111]">
+                        {c.vehicleType === 'CAR' ? '🚗 ' : '🛵 '}
+                        {c.name}
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          ord
+                            ? 'bg-[#d32f2f] text-white'
+                            : c.isOnline
+                              ? 'bg-green-100 text-green-700'
+                              : 'bg-zinc-100 text-zinc-500'
+                        }`}
+                      >
+                        {ord ? 'ANTAR' : c.isOnline ? 'ONLINE' : 'OFFLINE'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-zinc-500">
+                      {c.plate || '-'} • {c.phone}
+                    </div>
+                    {ord && (
+                      <div className="mt-1.5 rounded bg-zinc-900 px-2 py-1 text-[11px] text-white">
+                        {ord.code} • {STATUS_LABEL[ord.status] ?? ord.status}
+                      </div>
+                    )}
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
+                      <span>
+                        {hasGps
+                          ? `${c.lastLat!.toFixed(4)}, ${c.lastLng!.toFixed(4)}`
+                          : 'Belum ada sinyal GPS'}
+                      </span>
+                      {hasGps && (
+                        <a
+                          href={`https://maps.google.com/?q=${c.lastLat},${c.lastLng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-0.5 font-semibold text-[#d32f2f]"
+                        >
+                          Maps <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-1 flex-col overflow-hidden p-3">
+              <input
+                value={placeSearch}
+                onChange={(e) => setPlaceSearch(e.target.value)}
+                placeholder="Cari nama toko, warung, tempat makan..."
+                className="mb-2 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+              />
+              <div className="mb-2 flex flex-wrap gap-1">
+                {(['ALL', 'FOOD', 'SHOP', 'FUEL', 'HEALTH', 'OTHER'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setPlaceCat(cat)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      placeCat === cat
+                        ? 'bg-[#111111] text-white'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                    }`}
+                  >
+                    {cat === 'ALL'
+                      ? 'Semua'
+                      : `${PLACE_CATEGORY_META[cat].emoji} ${PLACE_CATEGORY_META[cat].label}`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 space-y-2 overflow-y-auto">
+                {filteredPlaces.length === 0 && (
+                  <div className="py-8 text-center text-xs text-zinc-400">
+                    Belum ada tempat tampil. Klik <b>Muat Toko &amp; Makan (OSM)</b> atau{' '}
+                    <b>+ Tambah Tempat</b>.
                   </div>
                 )}
-                <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>
-                    {hasGps
-                      ? `${c.lastLat!.toFixed(4)}, ${c.lastLng!.toFixed(4)}`
-                      : 'Belum ada sinyal GPS'}
-                  </span>
-                  {hasGps && (
-                    <a
-                      href={`https://maps.google.com/?q=${c.lastLat},${c.lastLng}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-0.5 font-semibold text-[#d32f2f]"
+                {filteredPlaces.map((p) => {
+                  const meta = PLACE_CATEGORY_META[p.category];
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setFocusPoint({ lat: p.lat, lng: p.lng, zoom: 16 })}
+                      className="cursor-pointer rounded-lg border border-zinc-200 p-2.5 hover:border-[#d32f2f]"
                     >
-                      Maps <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-xs font-semibold text-[#111111]">
+                          {meta.emoji} {p.name}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            title="Salin koordinat"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              copyCoord(p.lat, p.lng, p.name);
+                            }}
+                            className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-[#111111]"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          {p.source === 'custom' && (
+                            <button
+                              type="button"
+                              title="Hapus tempat"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onDeletePlace(p.id);
+                              }}
+                              className="rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-[#d32f2f]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        {meta.label}
+                        {p.address ? ` • ${p.address}` : ''}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          )}
         </div>
       </div>
     </AdminShell>

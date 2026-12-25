@@ -4,32 +4,38 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { OrderDoc } from '@/lib/orders';
-
-export interface TrackerCourier {
-  id: string;
-  name: string;
-  phone: string;
-  vehicleType: 'MOTOR' | 'CAR';
-  plate?: string;
-  status: 'ACTIVE' | 'SUSPENDED';
-  isOnline: boolean;
-  lastLat?: number | null;
-  lastLng?: number | null;
-  lastSeenAt?: { seconds: number } | null;
-}
+import { PLACE_CATEGORY_META, type MapPlace, type TrackerCourier } from '@/lib/places';
 
 interface Props {
   couriers: TrackerCourier[];
   activeOrders: OrderDoc[];
-  focusCourierId: string | null;
+  places: MapPlace[];
+  showPlaces: boolean;
+  focusPoint: { lat: number; lng: number; zoom?: number } | null;
+  pickMode: boolean;
+  onMapClick?: (lat: number, lng: number) => void;
 }
 
 const NUNUKAN_CENTER: [number, number] = [4.138, 117.668];
 
-export function LiveTrackerMap({ couriers, activeOrders, focusCourierId }: Props) {
+export function LiveTrackerMap({
+  couriers,
+  activeOrders,
+  places,
+  showPlaces,
+  focusPoint,
+  pickMode,
+  onMapClick,
+}: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const layerRef = useRef<L.LayerGroup | null>(null);
+  const courierLayerRef = useRef<L.LayerGroup | null>(null);
+  const placeLayerRef = useRef<L.LayerGroup | null>(null);
+  const onClickRef = useRef(onMapClick);
+  const pickModeRef = useRef(pickMode);
+
+  onClickRef.current = onMapClick;
+  pickModeRef.current = pickMode;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -42,18 +48,30 @@ export function LiveTrackerMap({ couriers, activeOrders, focusCourierId }: Props
       attribution: '&copy; OpenStreetMap',
       maxZoom: 19,
     }).addTo(map);
-    layerRef.current = L.layerGroup().addTo(map);
+
+    placeLayerRef.current = L.layerGroup().addTo(map);
+    courierLayerRef.current = L.layerGroup().addTo(map);
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      if (pickModeRef.current && onClickRef.current) {
+        onClickRef.current(
+          Number(e.latlng.lat.toFixed(6)),
+          Number(e.latlng.lng.toFixed(6)),
+        );
+      }
+    });
     mapRef.current = map;
 
     return () => {
       map.remove();
       mapRef.current = null;
-      layerRef.current = null;
+      courierLayerRef.current = null;
+      placeLayerRef.current = null;
     };
   }, []);
 
+  // Render kurir & order aktif
   useEffect(() => {
-    const layer = layerRef.current;
+    const layer = courierLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
 
@@ -62,7 +80,6 @@ export function LiveTrackerMap({ couriers, activeOrders, focusCourierId }: Props
       if (o.courierId) orderByCourier.set(o.courierId, o);
     }
 
-    // Gambar rute & pin untuk order aktif
     for (const o of activeOrders) {
       if (typeof o.pickupLat === 'number' && typeof o.dropoffLat === 'number') {
         L.polyline(
@@ -95,7 +112,6 @@ export function LiveTrackerMap({ couriers, activeOrders, focusCourierId }: Props
       }
     }
 
-    // Gambar marker posisi kurir realtime
     for (const c of couriers) {
       if (typeof c.lastLat !== 'number' || typeof c.lastLng !== 'number') continue;
       const activeOrder = orderByCourier.get(c.id);
@@ -122,17 +138,57 @@ export function LiveTrackerMap({ couriers, activeOrders, focusCourierId }: Props
         </div>
       `;
 
-      L.marker([c.lastLat, c.lastLng], { icon }).bindPopup(popupHtml).addTo(layer);
+      L.marker([c.lastLat, c.lastLng], { icon, zIndexOffset: 500 }).bindPopup(popupHtml).addTo(layer);
     }
   }, [couriers, activeOrders]);
 
+  // Render daftar tempat / toko / tempat makan (POI)
   useEffect(() => {
-    if (!focusCourierId || !mapRef.current) return;
-    const c = couriers.find((x) => x.id === focusCourierId);
-    if (c && typeof c.lastLat === 'number' && typeof c.lastLng === 'number') {
-      mapRef.current.flyTo([c.lastLat, c.lastLng], 15, { duration: 0.8 });
-    }
-  }, [focusCourierId, couriers]);
+    const layer = placeLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (!showPlaces) return;
 
-  return <div ref={containerRef} className="h-[560px] w-full rounded-xl border border-zinc-200" />;
+    for (const p of places) {
+      const meta = PLACE_CATEGORY_META[p.category] ?? PLACE_CATEGORY_META.OTHER;
+      const icon = L.divIcon({
+        className: 'gastech-poi-pin',
+        html: `<div style="display:inline-flex;align-items:center;gap:3px;background:#ffffff;color:#111111;padding:2px 6px;border-radius:8px;font-size:10px;font-weight:600;border:1.5px solid ${meta.color};box-shadow:0 1px 4px rgba(0,0,0,0.22);white-space:nowrap;">
+          <span>${meta.emoji}</span><span>${p.name}</span>
+        </div>`,
+        iconSize: [100, 22],
+        iconAnchor: [50, 11],
+      });
+
+      const popupHtml = `
+        <div style="font-size:12px;line-height:1.4">
+          <div style="font-weight:700">${meta.emoji} ${p.name}</div>
+          <div style="color:#52525b">${meta.label}${p.source === 'custom' ? ' • Custom GasTech' : ' • OpenStreetMap'}</div>
+          ${p.address ? `<div>${p.address}</div>` : ''}
+          <div style="font-family:monospace;font-size:11px;margin-top:2px">${p.lat}, ${p.lng}</div>
+          <div style="margin-top:4px">
+            <a href="https://maps.google.com/?q=${p.lat},${p.lng}" target="_blank" style="color:#d32f2f;font-weight:600">Buka di Google Maps ↗</a>
+          </div>
+        </div>
+      `;
+
+      L.marker([p.lat, p.lng], { icon }).bindPopup(popupHtml).addTo(layer);
+    }
+  }, [places, showPlaces]);
+
+  useEffect(() => {
+    if (!focusPoint || !mapRef.current) return;
+    mapRef.current.flyTo([focusPoint.lat, focusPoint.lng], focusPoint.zoom ?? 15, {
+      duration: 0.7,
+    });
+  }, [focusPoint]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`h-[560px] w-full rounded-xl border border-zinc-200 ${
+        pickMode ? 'cursor-crosshair ring-2 ring-[#d32f2f]' : ''
+      }`}
+    />
+  );
 }
