@@ -145,6 +145,23 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp | null (optional)
     //
+    // Collection: broadcasts/{broadcastId}
+    // Document ID: auto-generated broadcast ID
+    // Fields:
+    //   - audience: string (required, 'COURIER' | 'CUSTOMER', immutable)
+    //   - category: string (required, 'PROMO' | 'INFO' | 'PENTING')
+    //   - title: string (required, 1..120 chars)
+    //   - message: string (required, 1..2000 chars)
+    //   - targetAreaId: string | null (optional, 1..128 chars)
+    //   - targetAreaName: string | null (optional, 1..120 chars)
+    //   - targetCourierId: string | null (optional, 1..128 chars)
+    //   - targetCourierName: string | null (optional, 1..120 chars)
+    //   - active: bool (required)
+    //   - recipientCount: int | null (optional, 0..100000)
+    //   - createdBy: string (required, 1..128 chars, immutable)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp | null (optional)
+    //
     // ===============================================================
 
     // ===============================================================
@@ -434,6 +451,31 @@ service cloud.firestore {
         isValidNullableTimestamp(data, 'updatedAt');
     }
 
+    function isValidBroadcast(data) {
+      return data.keys().hasOnly([
+          'audience', 'category', 'title', 'message',
+          'targetAreaId', 'targetAreaName', 'targetCourierId', 'targetCourierName',
+          'active', 'recipientCount', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'audience', 'category', 'title', 'message', 'active', 'createdBy', 'createdAt'
+        ]) &&
+        data.audience in ['COURIER', 'CUSTOMER'] &&
+        data.category in ['PROMO', 'INFO', 'PENTING'] &&
+        isValidString(data.title, 1, 120) &&
+        isValidString(data.message, 1, 2000) &&
+        isValidNullableString(data, 'targetAreaId', 1, 128) &&
+        isValidNullableString(data, 'targetAreaName', 1, 120) &&
+        isValidNullableString(data, 'targetCourierId', 1, 128) &&
+        isValidNullableString(data, 'targetCourierName', 1, 120) &&
+        data.active is bool &&
+        (!('recipientCount' in data) || data.recipientCount == null ||
+          (data.recipientCount is int && data.recipientCount >= 0 && data.recipientCount <= 100000)) &&
+        isValidString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -607,7 +649,21 @@ service cloud.firestore {
       allow delete: if isOperator();
     }
 
-    // 12. Default Deny: block all other paths.
+    // 12. Broadcasts: separated notifications for Couriers (APK) and Customers (WhatsApp);
+    //     admins read all, active couriers read active COURIER broadcasts, OPERATOR-only writes.
+    match /broadcasts/{broadcastId} {
+      allow read: if isAdmin() ||
+        (isActiveCourier() && resource.data.audience == 'COURIER' && resource.data.active == true);
+      allow create: if isOperator() &&
+        isValidBroadcast(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if isOperator() &&
+        isValidBroadcast(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt', 'createdBy', 'audience']);
+      allow delete: if isOperator();
+    }
+
+    // 13. Default Deny: block all other paths.
     match /{document=**} {
       allow read, write: if false;
     }

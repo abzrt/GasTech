@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   Volume2,
   VolumeX,
+  Bell,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
@@ -35,6 +36,7 @@ const NAV = [
   { href: '/finance', label: 'Keuangan Kurir', icon: Banknote },
   { href: '/couriers', label: 'Kurir', icon: Bike },
   { href: '/customers', label: 'Pelanggan WA', icon: Users },
+  { href: '/broadcasts', label: 'Pemberitahuan', icon: Bell },
   { href: '/areas', label: 'Wilayah Layanan', icon: MapPin },
   { href: '/tariff', label: 'Cek Tarif', icon: Calculator },
   { href: '/admins', label: 'Admin', icon: ShieldCheck },

@@ -10,6 +10,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'notifications_screen.dart';
 import 'profile_tab.dart';
 import 'promo_tab.dart';
 import 'splash_screen.dart';
@@ -306,13 +307,50 @@ class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
   StreamSubscription<Position>? _gpsSub;
   final Set<String> _alertedOrderIds = {};
+  final Set<String> _alertedBroadcastIds = {};
+  Set<String> _readBroadcastIds = {};
 
   @override
   void initState() {
     super.initState();
+    _loadReadBroadcasts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
     });
+  }
+
+  Future<void> _loadReadBroadcasts() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('read_broadcast_ids') ?? [];
+    if (mounted) setState(() => _readBroadcastIds = saved.toSet());
+  }
+
+  Future<void> _markBroadcastRead(String id) async {
+    if (_readBroadcastIds.contains(id)) return;
+    final next = {..._readBroadcastIds, id};
+    setState(() => _readBroadcastIds = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('read_broadcast_ids', next.toList());
+  }
+
+  Future<void> _markAllBroadcastsRead(List<CourierBroadcastItem> items) async {
+    final next = {..._readBroadcastIds, ...items.map((e) => e.id)};
+    setState(() => _readBroadcastIds = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('read_broadcast_ids', next.toList());
+  }
+
+  void _triggerBroadcastAlert(List<CourierBroadcastItem> items) {
+    var hasNew = false;
+    for (final b in items) {
+      if (!_readBroadcastIds.contains(b.id) && _alertedBroadcastIds.add(b.id)) {
+        hasNew = true;
+      }
+    }
+    if (hasNew) {
+      SystemSound.play(SystemSoundType.alert);
+      HapticFeedback.mediumImpact();
+    }
   }
 
   @override
@@ -399,94 +437,180 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final docRef = FirebaseFirestore.instance.collection('couriers').doc(widget.uid);
     final isDark = themeModeNotifier.value == ThemeMode.dark;
+    final broadcastsStream = FirebaseFirestore.instance
+        .collection('broadcasts')
+        .where('audience', isEqualTo: 'COURIER')
+        .where('active', isEqualTo: true)
+        .snapshots();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('GasTech Kurir'),
-        actions: [
-          IconButton(
-            onPressed: toggleDarkMode,
-            icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
-            tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
-          ),
-          IconButton(
-            onPressed: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
-            icon: const Icon(Icons.system_update),
-            tooltip: 'Cek Update APK',
-          ),
-          IconButton(
-            onPressed: () {
-              _stopGpsStream();
-              FirebaseAuth.instance.signOut();
-            },
-            icon: const Icon(Icons.logout),
-            tooltip: 'Keluar',
-          ),
-        ],
-      ),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: docRef.snapshots(),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final data = snap.data?.data();
-          if (data == null) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Profil kurir belum ditemukan. Hubungi admin GasTech.'),
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: docRef.snapshots(),
+      builder: (context, snap) {
+        final data = snap.data?.data();
+        final areaId = data?['areaId']?.toString();
+
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: broadcastsStream,
+          builder: (context, bSnap) {
+            final broadcastItems = CourierBroadcastItem.filterForCourier(
+              bSnap.data?.docs ?? [],
+              uid: widget.uid,
+              areaId: areaId,
+            );
+            final unreadBroadcasts =
+                broadcastItems.where((b) => !_readBroadcastIds.contains(b.id)).toList();
+            if (unreadBroadcasts.isNotEmpty) {
+              _triggerBroadcastAlert(unreadBroadcasts);
+            }
+
+            void openNotifications() {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => StatefulBuilder(
+                    builder: (ctx, setModalState) => NotificationsScreen(
+                      items: broadcastItems,
+                      readIds: _readBroadcastIds,
+                      onMarkRead: (id) async {
+                        await _markBroadcastRead(id);
+                        setModalState(() {});
+                      },
+                      onMarkAllRead: () async {
+                        await _markAllBroadcastsRead(broadcastItems);
+                        setModalState(() {});
+                      },
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            Widget bodyWidget;
+            if (snap.connectionState == ConnectionState.waiting) {
+              bodyWidget = const Center(child: CircularProgressIndicator());
+            } else if (data == null) {
+              bodyWidget = const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Profil kurir belum ditemukan. Hubungi admin GasTech.'),
+                ),
+              );
+            } else {
+              final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
+              if (isOnline) {
+                _startGpsStream(docRef);
+              } else {
+                _stopGpsStream();
+              }
+
+              if (_tabIndex == 0) {
+                bodyWidget = _OrdersTab(
+                  uid: widget.uid,
+                  profile: data,
+                  docRef: docRef,
+                  onIncomingIds: _triggerIncomingAlert,
+                  onOpenProfile: () => setState(() => _tabIndex = 4),
+                  latestUnreadBroadcast:
+                      unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
+                  unreadBroadcastCount: unreadBroadcasts.length,
+                  onOpenNotifications: openNotifications,
+                );
+              } else if (_tabIndex == 1) {
+                bodyWidget = _OrderListTab(
+                  uid: widget.uid,
+                  courierName: (data['name'] ?? 'Kurir').toString(),
+                );
+              } else if (_tabIndex == 2) {
+                bodyWidget = _WalletTab(uid: widget.uid, profile: data);
+              } else if (_tabIndex == 3) {
+                bodyWidget = PromoTab(profile: data);
+              } else {
+                bodyWidget = ProfileTab(
+                  uid: widget.uid,
+                  profile: data,
+                  docRef: docRef,
+                  onToggleTheme: toggleDarkMode,
+                  onLogout: () {
+                    _stopGpsStream();
+                    FirebaseAuth.instance.signOut();
+                  },
+                );
+              }
+            }
+
+            return Scaffold(
+              appBar: AppBar(
+                title: const Text('GasTech Kurir'),
+                actions: [
+                  IconButton(
+                    onPressed: openNotifications,
+                    tooltip: 'Pemberitahuan Admin',
+                    icon: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        const Icon(Icons.notifications_outlined),
+                        if (unreadBroadcasts.isNotEmpty)
+                          Positioned(
+                            right: -4,
+                            top: -4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: GasTechColors.red,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                              child: Text(
+                                unreadBroadcasts.length > 9 ? '9+' : '${unreadBroadcasts.length}',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: toggleDarkMode,
+                    icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
+                    tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
+                  ),
+                  IconButton(
+                    onPressed: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
+                    icon: const Icon(Icons.system_update),
+                    tooltip: 'Cek Update APK',
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      _stopGpsStream();
+                      FirebaseAuth.instance.signOut();
+                    },
+                    icon: const Icon(Icons.logout),
+                    tooltip: 'Keluar',
+                  ),
+                ],
+              ),
+              body: bodyWidget,
+              bottomNavigationBar: BottomNavigationBar(
+                type: BottomNavigationBarType.fixed,
+                currentIndex: _tabIndex,
+                selectedItemColor: GasTechColors.red,
+                onTap: (i) => setState(() => _tabIndex = i),
+                items: const [
+                  BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
+                  BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
+                  BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
+                  BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
+                  BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
+                ],
               ),
             );
-          }
-
-          final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
-          if (isOnline) {
-            _startGpsStream(docRef);
-          } else {
-            _stopGpsStream();
-          }
-
-          if (_tabIndex == 0) {
-            return _OrdersTab(
-              uid: widget.uid,
-              profile: data,
-              docRef: docRef,
-              onIncomingIds: _triggerIncomingAlert,
-              onOpenProfile: () => setState(() => _tabIndex = 4),
-            );
-          } else if (_tabIndex == 1) {
-            return _OrderListTab(uid: widget.uid, courierName: (data['name'] ?? 'Kurir').toString());
-          } else if (_tabIndex == 2) {
-            return _WalletTab(uid: widget.uid, profile: data);
-          } else if (_tabIndex == 3) {
-            return PromoTab(profile: data);
-          }
-          return ProfileTab(
-            uid: widget.uid,
-            profile: data,
-            docRef: docRef,
-            onToggleTheme: toggleDarkMode,
-            onLogout: () {
-              _stopGpsStream();
-              FirebaseAuth.instance.signOut();
-            },
-          );
-        },
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        currentIndex: _tabIndex,
-        selectedItemColor: GasTechColors.red,
-        onTap: (i) => setState(() => _tabIndex = i),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
-          BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
-          BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
-          BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
-        ],
-      ),
+          },
+        );
+      },
     );
   }
 }
@@ -498,6 +622,9 @@ class _OrdersTab extends StatelessWidget {
     required this.docRef,
     required this.onIncomingIds,
     required this.onOpenProfile,
+    required this.latestUnreadBroadcast,
+    required this.unreadBroadcastCount,
+    required this.onOpenNotifications,
   });
 
   final String uid;
@@ -505,6 +632,9 @@ class _OrdersTab extends StatelessWidget {
   final DocumentReference<Map<String, dynamic>> docRef;
   final void Function(List<String>) onIncomingIds;
   final VoidCallback onOpenProfile;
+  final CourierBroadcastItem? latestUnreadBroadcast;
+  final int unreadBroadcastCount;
+  final VoidCallback onOpenNotifications;
 
   Future<void> _claimOrder(BuildContext context, String orderId, Map<String, dynamic> order) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -565,6 +695,65 @@ class _OrdersTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (latestUnreadBroadcast != null) ...[
+          Card(
+            color: GasTechColors.red.withValues(alpha: 0.1),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: GasTechColors.red.withValues(alpha: 0.5)),
+            ),
+            margin: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onOpenNotifications,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    const Icon(Icons.campaign, color: GasTechColors.red),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            latestUnreadBroadcast!.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            latestUnreadBroadcast!.message,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: GasTechColors.red,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        unreadBroadcastCount > 1 ? '+$unreadBroadcastCount Baru' : 'Baca',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
