@@ -101,3 +101,32 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(10px);
 }
+
+.gastech-dark-map .maplibregl-popup-content {
+  background: rgba(15, 19, 26, 0.94) !important;
+  color: #f4f4f5 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(10px);
+}
+
+.gastech-dark-map .maplibregl-popup-tip {
+  border-top-color: rgba(15, 19, 26, 0.94) !important;
+}
+
+.gastech-dark-map .maplibregl-popup-close-button {
+  color: #a1a1aa !important;
+  padding: 4px 6px !important;
+}
+
+.gastech-dark-map .maplibregl-ctrl-attrib {
+  background: rgba(15, 19, 26, 0.65) !important;
+  color: #a1a1aa !important;
+  font-size: 10px !important;
+}
+
+.gastech-dark-map .maplibregl-ctrl-attrib a {
+  color: #d4d4d8 !important;
+}
