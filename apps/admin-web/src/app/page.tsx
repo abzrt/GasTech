@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   Bike,
   Car,
@@ -13,13 +14,29 @@ import {
   QrCode,
   Banknote,
   MapPin,
+  MessageCircle,
 } from 'lucide-react';
+import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
+import { normalizePhone } from '@/lib/geo';
 
 export default function LandingPage() {
   const router = useRouter();
   const [code, setCode] = useState('');
   const [logoClicks, setLogoClicks] = useState(0);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminWa, setAdminWa] = useState('');
+  const [quickService, setQuickService] = useState('Ojek Motor');
+
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    getDoc(doc(getFirebaseDb(), 'settings', 'public'))
+      .then((snap) => {
+        if (snap.exists() && snap.data().adminWhatsapp) {
+          setAdminWa(normalizePhone(String(snap.data().adminWhatsapp)));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   function onLogoClick() {
     const next = logoClicks + 1;
@@ -101,6 +118,32 @@ export default function LandingPage() {
             Lacak Pesanan
           </button>
         </form>
+
+        {/* Pesan Cepat via WhatsApp (otomatis tampil bila nomor WA admin sudah diisi di Pengaturan) */}
+        {adminWa && (
+          <div className="mx-auto mt-6 flex max-w-md flex-wrap items-center justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3">
+            <select
+              value={quickService}
+              onChange={(e) => setQuickService(e.target.value)}
+              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white"
+            >
+              <option value="Ojek Motor">🛵 Ojek Motor</option>
+              <option value="Antar Mobil">🚗 Antar Mobil</option>
+              <option value="Kirim Barang">📦 Kirim Barang</option>
+              <option value="Jastip / Titip Beli">🍔 Jastip / Titip Beli</option>
+            </select>
+            <a
+              href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
+                `Halo Admin GasTech, saya mau pesan *${quickService}* di Nunukan.\n• Alamat Jemput:\n• Alamat Tujuan:\n• Catatan:`,
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-xs font-bold text-white hover:bg-green-700"
+            >
+              <MessageCircle className="h-4 w-4" /> Pesan via WhatsApp
+            </a>
+          </div>
+        )}
       </section>
 
       {/* Layanan */}
@@ -166,6 +209,11 @@ export default function LandingPage() {
       </section>
 
       <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-500">
+        <div className="mb-2">
+          <Link href="/gabung" className="font-semibold text-zinc-300 underline hover:text-white">
+            Ingin penghasilan tambahan? Daftar Jadi Mitra Kurir GasTech →
+          </Link>
+        </div>
         © {new Date().getFullYear()} GasTech — Kabupaten Nunukan • gastech.my.id
       </footer>
     </div>

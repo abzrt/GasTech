@@ -31,9 +31,22 @@ interface CourierDoc {
   areaName?: string | null;
 }
 
+interface CourierApplication {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleType: 'MOTOR' | 'CAR';
+  vehicleName: string;
+  plate: string;
+  areaName: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+}
+
 export default function CouriersPage() {
   const [couriers, setCouriers] = useState<CourierDoc[]>([]);
   const [areas, setAreas] = useState<ServiceAreaDoc[]>([]);
+  const [applications, setApplications] = useState<CourierApplication[]>([]);
+  const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,9 +68,17 @@ export default function CouriersPage() {
     const u2 = onSnapshot(collection(db, 'serviceAreas'), (snap) =>
       setAreas(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ServiceAreaDoc, 'id'>) }))),
     );
+    const u3 = onSnapshot(collection(db, 'courierApplications'), (snap) =>
+      setApplications(
+        snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<CourierApplication, 'id'>) }))
+          .filter((a) => a.status === 'PENDING'),
+      ),
+    );
     return () => {
       u1();
       u2();
+      u3();
     };
   }, []);
 
@@ -89,6 +110,13 @@ export default function CouriersPage() {
         areaName: area?.name ?? null,
         createdAt: serverTimestamp(),
       });
+      if (activeAppId) {
+        await updateDoc(doc(db, 'courierApplications', activeAppId), {
+          status: 'APPROVED',
+          updatedAt: serverTimestamp(),
+        });
+        setActiveAppId(null);
+      }
       setForm({ name: '', phone: '', password: '', vehicleType: 'MOTOR', vehicleName: '', plate: '', areaId: '' });
       setShowForm(false);
     } catch (err) {
@@ -121,6 +149,61 @@ export default function CouriersPage() {
           Tambah Kurir
         </button>
       </div>
+
+      {applications.length > 0 && (
+        <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+          <h2 className="mb-2 text-sm font-bold text-amber-900">
+            Pendaftar Kurir Baru ({applications.length}) — dari gastech.my.id/gabung
+          </h2>
+          <div className="space-y-2">
+            {applications.map((a) => (
+              <div
+                key={a.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs"
+              >
+                <div>
+                  <strong className="text-[#111111]">{a.name}</strong> ({a.phone}) •{' '}
+                  {VEHICLE_LABEL[a.vehicleType]} {a.vehicleName} ({a.plate}) • {a.areaName}
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const matchedArea = areas.find((ar) => ar.name === a.areaName);
+                      setForm({
+                        name: a.name,
+                        phone: a.phone,
+                        password: '',
+                        vehicleType: a.vehicleType,
+                        vehicleName: a.vehicleName,
+                        plate: a.plate,
+                        areaId: matchedArea?.id ?? '',
+                      });
+                      setActiveAppId(a.id);
+                      setShowForm(true);
+                    }}
+                    className="rounded bg-green-600 px-2.5 py-1 font-semibold text-white hover:bg-green-700"
+                  >
+                    Terima &amp; Buat Akun
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateDoc(doc(getFirebaseDb(), 'courierApplications', a.id), {
+                        status: 'REJECTED',
+                        updatedAt: serverTimestamp(),
+                      })
+                    }
+                    className="rounded border border-zinc-300 px-2.5 py-1 text-zinc-600 hover:bg-red-50 hover:text-[#d32f2f]"
+                  >
+                    Tolak
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showForm && (
         <form

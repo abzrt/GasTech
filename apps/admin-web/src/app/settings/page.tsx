@@ -28,6 +28,11 @@ export default function SettingsPage() {
         { ...data, updatedAt: serverTimestamp() },
         { merge: true },
       );
+      await setDoc(
+        doc(getFirebaseDb(), 'settings', 'public'),
+        { adminWhatsapp: data.adminWhatsapp ?? '', updatedAt: serverTimestamp() },
+        { merge: true },
+      );
       setSaved('Pengaturan tersimpan di Firestore.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan');

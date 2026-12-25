@@ -62,6 +62,12 @@ Future<void> openCustomerWa(String waNumber, String orderCode, String courierNam
   await launchUrl(Uri.parse('https://wa.me/$phone?text=$text'), mode: LaunchMode.externalApplication);
 }
 
+Future<void> callCustomer(String waNumber) async {
+  final phone = normalizeWa(waNumber);
+  if (phone.isEmpty) return;
+  await launchUrl(Uri.parse('tel:+$phone'), mode: LaunchMode.externalApplication);
+}
+
 Future<void> openGoogleMapsNav(dynamic lat, dynamic lng, String fallbackAddress) async {
   final Uri uri;
   if (lat is num && lng is num && (lat != 0 || lng != 0)) {
@@ -683,31 +689,71 @@ class _OrdersTab extends StatelessWidget {
               return const Center(child: CircularProgressIndicator());
             }
             final docs = orderSnap.data?.docs ?? [];
+            final now = DateTime.now();
+            var todayCount = 0;
+            var todayNet = 0;
+            for (final d in docs) {
+              final od = d.data();
+              if (od['status'] == 'COMPLETED') {
+                final ts = (od['completedAt'] ?? od['createdAt']) as Timestamp?;
+                if (ts != null) {
+                  final dt = ts.toDate();
+                  if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+                    todayCount += 1;
+                    todayNet += ((od['courierNet'] ?? od['fare'] ?? 0) as num).round();
+                  }
+                }
+              }
+            }
             final activeDocs = docs.where((d) {
               final st = d.data()['status'];
               return st != 'COMPLETED' && st != 'CANCELLED';
             }).toList();
 
-            if (activeDocs.isEmpty) {
-              return const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Belum ada order aktif. Nyalakan status ONLINE untuk menerima orderan masuk otomatis.',
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  color: GasTechColors.red,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Hari Ini: $todayCount order selesai',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'Rp$todayNet',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              );
-            }
-
-            return Column(
-              children: activeDocs
-                  .map((doc) => ActiveOrderCard(
+                if (activeDocs.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'Belum ada order aktif. Nyalakan status ONLINE untuk menerima orderan masuk otomatis.',
+                      ),
+                    ),
+                  )
+                else
+                  ...activeDocs.map((doc) => ActiveOrderCard(
                         orderId: doc.id,
                         order: doc.data(),
                         uid: uid,
                         courierName: courierName,
-                      ))
-                  .toList(),
+                      )),
+              ],
             );
           },
         ),
@@ -1101,6 +1147,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   bool _busy = false;
   bool _uploadingPhoto = false;
   bool _editingCustom = false;
+  final Set<int> _checkedItems = {};
 
   late String _serviceType;
   late TextEditingController _pickupCtrl;
@@ -1320,6 +1367,11 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   label: const Text('Chat WA'),
                 ),
                 OutlinedButton.icon(
+                  onPressed: () => callCustomer((o['customerWa'] ?? '').toString()),
+                  icon: const Icon(Icons.phone, size: 16),
+                  label: const Text('Telepon'),
+                ),
+                OutlinedButton.icon(
                   onPressed: _uploadingPhoto ? null : _uploadProofPhoto,
                   icon: const Icon(Icons.camera_alt, size: 16),
                   label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Foto Bukti (${photos.length})'),
@@ -1465,11 +1517,35 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                 child: Text('Catatan: ${o['note']}', style: const TextStyle(fontSize: 12)),
               ),
             if (items.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Titip Beli: ${items.map((e) => '${e['name']} x${e['qty']}').join(', ')}',
-                style: const TextStyle(fontSize: 13),
-              ),
+              const SizedBox(height: 8),
+              const Text('Checklist Belanja Jastip:',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              ...items.asMap().entries.map((entry) {
+                final i = entry.key;
+                final it = entry.value as Map;
+                final checked = _checkedItems.contains(i);
+                return CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: GasTechColors.red,
+                  value: checked,
+                  onChanged: (v) => setState(() {
+                    if (v == true) {
+                      _checkedItems.add(i);
+                    } else {
+                      _checkedItems.remove(i);
+                    }
+                  }),
+                  title: Text(
+                    '${it['name']} x${it['qty']} (Rp${it['estPrice'] ?? 0})',
+                    style: TextStyle(
+                      fontSize: 13,
+                      decoration: checked ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                );
+              }),
             ],
             const Divider(height: 20),
             Row(

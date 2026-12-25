@@ -915,6 +915,31 @@ export default function OrdersPage() {
                   </select>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nota = [
+                      `*NOTA DIGITAL GASTECH*`,
+                      `Kode: ${o.code}`,
+                      `Pelanggan: ${o.customerName}`,
+                      `Layanan: ${SERVICE_LABEL[o.serviceType]} (${o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'})`,
+                      `Jemput: ${o.pickupAddress}`,
+                      `Tujuan: ${o.dropoffAddress}`,
+                      `Ongkos: ${rupiah(o.fare)}`,
+                      ...(o.shoppingTotal > 0 ? [`Belanja Jastip: ${rupiah(o.shoppingTotal)}`] : []),
+                      `Total: *${rupiah(o.payment?.amount ?? o.fare)}*`,
+                      `Pembayaran: ${o.payment?.status === 'PAID' ? `LUNAS (${o.payment.method})` : 'Belum Lunas'}`,
+                      `Kurir: ${o.courierName ?? '-'}`,
+                      `Lacak: https://gastech.my.id/track?code=${o.code}`,
+                    ].join('\n');
+                    navigator.clipboard?.writeText(nota);
+                    setActionMsg(`Nota digital ${o.code} disalin — siap tempel ke WhatsApp!`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                >
+                  Salin Nota
+                </button>
+
                 <a
                   href={`/track?code=${o.code}`}
                   target="_blank"

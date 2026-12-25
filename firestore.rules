@@ -17,8 +17,9 @@ service cloud.firestore {
     //   - createdAt: timestamp (required, immutable)
     //   - updatedAt: timestamp | null (optional)
     //
-    // Collection: settings/{docId} (e.g. settings/app)
+    // Collection: settings/{docId} (e.g. settings/app, settings/public)
     // Document ID: config document ID
+    //   - settings/public: non-sensitive public landing config (e.g. adminWhatsapp)
     // Fields: owner-managed configuration map (1..50 keys)
     //   - updatedAt: timestamp | null (optional)
     //   - updatedBy: string | null (optional, <= 128 chars)
@@ -129,6 +130,19 @@ service cloud.firestore {
     //   - courierLng: number | null (optional, -180..180)
     //   - courierPlate: string | null (optional, 0..30 chars)
     //   - updatedAt: timestamp (required)
+    //
+    // Collection: courierApplications/{appId}
+    // Document ID: auto-generated application ID
+    // Fields:
+    //   - name: string (required, 1..120 chars)
+    //   - phone: string (required, 8..30 chars)
+    //   - vehicleType: string (required, 'MOTOR' | 'CAR')
+    //   - vehicleName: string (required, 1..100 chars)
+    //   - plate: string (required, 1..30 chars)
+    //   - areaName: string (required, 1..120 chars)
+    //   - status: string (required, 'PENDING' | 'APPROVED' | 'REJECTED')
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp | null (optional)
     //
     // ===============================================================
 
@@ -395,6 +409,26 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCourierApplication(data) {
+      return data.keys().hasOnly([
+          'name', 'phone', 'vehicleType', 'vehicleName', 'plate',
+          'areaName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll([
+          'name', 'phone', 'vehicleType', 'vehicleName', 'plate',
+          'areaName', 'status', 'createdAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidString(data.phone, 8, 30) &&
+        data.vehicleType in ['MOTOR', 'CAR'] &&
+        isValidString(data.vehicleName, 1, 100) &&
+        isValidString(data.plate, 1, 30) &&
+        isValidString(data.areaName, 1, 120) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        data.createdAt is timestamp &&
+        isValidNullableTimestamp(data, 'updatedAt');
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -409,9 +443,10 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
-    // 2. Settings (e.g. settings/app): readable by active admins & active couriers, OWNER-only writes.
+    // 2. Settings (e.g. settings/app, settings/public): readable by active admins & active couriers
+    //    (plus public read of settings/public for landing page), OWNER-only writes.
     match /settings/{docId} {
-      allow read: if isAdmin() || isActiveCourier();
+      allow read: if isAdmin() || isActiveCourier() || docId == 'public';
       allow create: if isOwner() && isValidSettings(request.resource.data);
       allow update: if isOwner() && isValidSettings(request.resource.data);
       allow delete: if isOwner();
@@ -554,7 +589,18 @@ service cloud.firestore {
       allow delete: if isOperator();
     }
 
-    // 11. Default Deny: block all other paths.
+    // 11. Courier Applications: public registration submissions (/gabung); OPERATOR-only review/management.
+    match /courierApplications/{appId} {
+      allow read: if isOperator();
+      allow create: if isValidCourierApplication(request.resource.data) &&
+        request.resource.data.status == 'PENDING';
+      allow update: if isOperator() &&
+        isValidCourierApplication(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isOperator();
+    }
+
+    // 12. Default Deny: block all other paths.
     match /{document=**} {
       allow read, write: if false;
     }

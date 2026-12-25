@@ -70,6 +70,44 @@ export default function DashboardPage() {
     .filter((o) => o.payment?.status === 'PAID')
     .reduce((s, o) => s + (o.commission ?? 0), 0);
 
+  // Grafik 7 hari terakhir
+  const last7Days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric' });
+    return { key, label, count: 0, revenue: 0 };
+  });
+  const dayMap = new Map(last7Days.map((d) => [d.key, d]));
+  const courierStats = new Map<string, { name: string; count: number; revenue: number }>();
+
+  for (const o of orders) {
+    if (o.status === 'CANCELLED') continue;
+    const sec = o.createdAt?.seconds;
+    if (sec) {
+      const k = new Date(sec * 1000).toISOString().slice(0, 10);
+      const bucket = dayMap.get(k);
+      if (bucket) {
+        bucket.count += 1;
+        bucket.revenue += o.fare ?? 0;
+      }
+    }
+    if (o.status === 'COMPLETED' && o.courierId) {
+      const prev = courierStats.get(o.courierId) ?? {
+        name: o.courierName ?? 'Kurir',
+        count: 0,
+        revenue: 0,
+      };
+      prev.count += 1;
+      prev.revenue += o.fare ?? 0;
+      courierStats.set(o.courierId, prev);
+    }
+  }
+  const maxDayCount = Math.max(1, ...last7Days.map((d) => d.count));
+  const topCouriers = Array.from(courierStats.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
   return (
     <AdminShell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -96,6 +134,49 @@ export default function DashboardPage() {
         <StatCard label="Kurir Online" value={`${online} / ${couriers.length}`} />
         <StatCard label="Perlu Catat Saldo" value={`${needSettle} order`} />
         <StatCard label={`Total Komisi (${settings.commissionPercent}%)`} value={rupiah(totalCommission)} />
+      </div>
+
+      {/* Grafik 7 Hari Terakhir & Top Kurir */}
+      <div className="mt-6 grid gap-4 lg:grid-cols-12">
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 lg:col-span-8">
+          <h2 className="mb-4 text-sm font-bold text-[#111111]">Order &amp; Omzet 7 Hari Terakhir</h2>
+          <div className="grid h-44 grid-cols-7 items-end gap-2">
+            {last7Days.map((d) => {
+              const hPct = Math.max(8, Math.round((d.count / maxDayCount) * 100));
+              return (
+                <div key={d.key} className="flex h-full flex-col items-center justify-end gap-1">
+                  <div className="text-[10px] font-bold text-[#d32f2f]">{d.count}</div>
+                  <div
+                    style={{ height: `${hPct}%` }}
+                    title={`${d.label}: ${d.count} order • ${rupiah(d.revenue)}`}
+                    className="w-full max-w-[36px] rounded-t-md bg-[#d32f2f] transition-all"
+                  />
+                  <div className="text-[10px] text-zinc-500">{d.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-zinc-200 bg-white p-5 lg:col-span-4">
+          <h2 className="mb-3 text-sm font-bold text-[#111111]">Top Kurir (Order Selesai)</h2>
+          {topCouriers.length === 0 ? (
+            <p className="text-xs text-zinc-400">Belum ada order selesai.</p>
+          ) : (
+            <ul className="space-y-2.5">
+              {topCouriers.map((c, idx) => (
+                <li key={idx} className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#111111]">
+                    {idx + 1}. {c.name}
+                  </span>
+                  <span className="text-zinc-500">
+                    <strong className="text-[#d32f2f]">{c.count}</strong> order • {rupiah(c.revenue)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
