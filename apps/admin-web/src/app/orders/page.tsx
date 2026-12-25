@@ -546,6 +546,7 @@ export default function OrdersPage() {
               <option value="RIDE">Ojek / Antar Penumpang</option>
               <option value="SEND">Kirim Barang</option>
               <option value="SHOP">Titip Beli (Makanan/Barang)</option>
+              <option value="CHARTER">Carteran / Antar Jemput Sekolah</option>
             </select>
             <select
               value={vehicleType}

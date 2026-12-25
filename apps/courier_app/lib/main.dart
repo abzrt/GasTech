@@ -120,6 +120,7 @@ const _serviceLabel = {
   'RIDE': 'Ojek / Antar',
   'SEND': 'Kirim Barang',
   'SHOP': 'Jastip / Titip Beli',
+  'CHARTER': 'Carteran / Antar Jemput Sekolah',
 };
 
 const _nextActionLabel = {
@@ -1435,9 +1436,10 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                         isDense: true,
                       ),
                       items: const [
-                        DropdownMenuItem(value: 'RIDE', child: Text('Ojek / Antar Orang')),
+                        DropdownMenuItem(value: 'RIDE', child: Text('Ojek / Antar Penumpang')),
                         DropdownMenuItem(value: 'SEND', child: Text('Kirim Barang')),
                         DropdownMenuItem(value: 'SHOP', child: Text('Jastip / Titip Beli')),
+                        DropdownMenuItem(value: 'CHARTER', child: Text('Carteran / Antar Jemput Sekolah')),
                       ],
                       onChanged: (v) => setState(() => _serviceType = v ?? 'RIDE'),
                     ),

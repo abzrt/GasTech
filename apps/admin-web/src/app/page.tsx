@@ -15,6 +15,7 @@ import {
   Banknote,
   MapPin,
   MessageCircle,
+  GraduationCap,
 } from 'lucide-react';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
 import { normalizePhone } from '@/lib/geo';
@@ -131,6 +132,7 @@ export default function LandingPage() {
               <option value="Antar Mobil">🚗 Antar Mobil</option>
               <option value="Kirim Barang">📦 Kirim Barang</option>
               <option value="Jastip / Titip Beli">🍔 Jastip / Titip Beli</option>
+              <option value="Carteran / Antar Jemput Anak Sekolah">🎒 Carteran / Antar Jemput Sekolah</option>
             </select>
             <a
               href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
@@ -149,8 +151,8 @@ export default function LandingPage() {
       {/* Layanan */}
       <section className="border-t border-zinc-800/80 bg-zinc-950/60 py-12">
         <div className="mx-auto max-w-5xl px-4">
-          <h2 className="mb-6 text-center text-xl font-bold">4 Layanan Utama GasTech</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <h2 className="mb-6 text-center text-xl font-bold">5 Layanan Utama GasTech</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <ServiceCard
               icon={<Bike className="h-6 w-6 text-[#d32f2f]" />}
               title="Ojek Motor"
@@ -160,6 +162,11 @@ export default function LandingPage() {
               icon={<Car className="h-6 w-6 text-[#d32f2f]" />}
               title="Antar Mobil"
               desc="Nyaman untuk keluarga atau rombongan dengan tarif sesuai kesepakatan."
+            />
+            <ServiceCard
+              icon={<GraduationCap className="h-6 w-6 text-[#d32f2f]" />}
+              title="Carteran Anak Sekolah"
+              desc="Antar jemput anak sekolah harian atau langganan bulanan, aman & tepat waktu."
             />
             <ServiceCard
               icon={<Package className="h-6 w-6 text-[#d32f2f]" />}
@@ -192,9 +199,11 @@ export default function LandingPage() {
             <p className="mt-1 text-xs text-zinc-400">Flat &amp; transparan dalam wilayah</p>
           </div>
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
-            <div className="text-xs font-semibold uppercase text-zinc-400">Antar Mobil</div>
+            <div className="text-xs font-semibold uppercase text-zinc-400">
+              Antar Mobil &amp; Carteran Sekolah
+            </div>
             <div className="mt-2 text-2xl font-extrabold text-white">Sesuai Kesepakatan</div>
-            <p className="mt-1 text-xs text-zinc-400">Konfirmasi tarif sebelum berangkat</p>
+            <p className="mt-1 text-xs text-zinc-400">Harian, mingguan, atau langganan bulanan</p>
           </div>
         </div>
 

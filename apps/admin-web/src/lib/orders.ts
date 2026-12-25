@@ -9,7 +9,7 @@ import {
 import { getFirebaseDb } from './firebase';
 import { normalizePhone, rupiah } from './geo';
 
-export type ServiceType = 'RIDE' | 'SEND' | 'SHOP';
+export type ServiceType = 'RIDE' | 'SEND' | 'SHOP' | 'CHARTER';
 export type VehicleType = 'MOTOR' | 'CAR';
 export type ZoneClass = 'CITY' | 'OUTSIDE' | 'CUSTOM';
 export type OrderStatus =
@@ -82,6 +82,7 @@ export const SERVICE_LABEL: Record<ServiceType, string> = {
   RIDE: 'Ojek / Antar Penumpang',
   SEND: 'Kirim Barang',
   SHOP: 'Titip Beli',
+  CHARTER: 'Carteran / Antar Jemput Sekolah',
 };
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
