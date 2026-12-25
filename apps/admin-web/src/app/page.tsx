@@ -64,32 +64,45 @@ export default function LandingPage() {
           <button
             type="button"
             onClick={onLogoClick}
-            className="flex select-none items-center gap-2.5 text-left"
+            className="group flex min-h-[44px] select-none items-center gap-2.5 text-left transition-transform duration-200 hover:translate-x-0.5"
           >
-            <img src="/logo.jpg" alt="GasTech" className="h-9 w-9 rounded-lg object-cover" />
-            <span className="text-xl font-extrabold tracking-tight">
+            <img
+              src="/logo.jpg"
+              alt="GasTech"
+              width={36}
+              height={36}
+              className="h-9 w-9 rounded-lg object-cover transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3"
+            />
+            <span className="font-display text-xl font-bold tracking-tight transition-colors duration-200 group-hover:text-zinc-200">
               Gas<span className="text-[#d32f2f]">Tech</span>
             </span>
           </button>
-          <div className="flex items-center gap-3">
+          <nav aria-label="Navigasi utama" className="flex items-center gap-2.5">
+            <Link
+              href="/gabung"
+              className="inline-flex min-h-[40px] items-center rounded-lg border border-zinc-700 bg-zinc-900/80 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#d32f2f] hover:bg-zinc-800 hover:text-white"
+            >
+              Daftar Kurir
+            </Link>
             {showAdminLogin && (
               <Link
                 href="/login"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 transition-all duration-200 hover:-translate-y-0.5 hover:bg-zinc-800"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-[#d32f2f]" /> Login Admin
               </Link>
             )}
-          </div>
+          </nav>
         </div>
       </header>
 
+      <main id="main-content" className="page-enter">
       {/* Hero */}
       <section className="mx-auto max-w-5xl px-4 pb-14 pt-12 text-center sm:pt-16">
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1 text-xs font-semibold text-red-400">
           <MapPin className="h-3.5 w-3.5" /> Kurir Online Kabupaten Nunukan
         </div>
-        <h1 className="mx-auto max-w-2xl text-3xl font-extrabold leading-tight sm:text-5xl">
+        <h1 className="font-display mx-auto max-w-2xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
           Antar Penumpang, Barang &amp; Jastip{' '}
           <span className="text-[#d32f2f]">Cukup Chat WA</span>
         </h1>
@@ -106,6 +119,7 @@ export default function LandingPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
             <input
+              aria-label="Masukkan kode order pesanan"
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="Masukkan kode order (contoh: GT-4821)"
@@ -114,38 +128,46 @@ export default function LandingPage() {
           </div>
           <button
             type="submit"
-            className="rounded-xl bg-[#d32f2f] px-5 py-3 text-sm font-bold text-white hover:bg-[#b71c1c]"
+            className="min-h-[44px] rounded-xl bg-[#d32f2f] px-5 py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#b71c1c] hover:shadow-lg hover:shadow-red-900/30"
           >
             Lacak Pesanan
           </button>
         </form>
 
-        {/* Pesan Cepat via WhatsApp (otomatis tampil bila nomor WA admin sudah diisi di Pengaturan) */}
-        {adminWa && (
-          <div className="mx-auto mt-6 flex max-w-md flex-wrap items-center justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3">
-            <select
-              value={quickService}
-              onChange={(e) => setQuickService(e.target.value)}
-              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white"
-            >
-              <option value="Ojek Motor">🛵 Ojek Motor</option>
-              <option value="Antar Mobil">🚗 Antar Mobil</option>
-              <option value="Kirim Barang">📦 Kirim Barang</option>
-              <option value="Jastip / Titip Beli">🍔 Jastip / Titip Beli</option>
-              <option value="Carteran / Antar Jemput Anak Sekolah">🎒 Carteran / Antar Jemput Sekolah</option>
-            </select>
+        {/* Pesan Cepat via WhatsApp (dirender langsung untuk mencegah layout shift / CLS) */}
+        <div className="mx-auto mt-6 flex min-h-[64px] max-w-md flex-col items-stretch justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
+          <select
+            aria-label="Pilih layanan pesan WhatsApp"
+            value={quickService}
+            onChange={(e) => setQuickService(e.target.value)}
+            className="min-h-[40px] w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white sm:w-auto"
+          >
+            <option value="Ojek Motor">🛵 Ojek Motor</option>
+            <option value="Antar Mobil">🚗 Antar Mobil</option>
+            <option value="Kirim Barang">📦 Kirim Barang</option>
+            <option value="Jastip / Titip Beli">🍔 Jastip / Titip Beli</option>
+            <option value="Carteran / Antar Jemput Anak Sekolah">🎒 Carteran / Antar Jemput Sekolah</option>
+          </select>
+          {adminWa ? (
             <a
               href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
                 `Halo Admin GasTech, saya mau pesan *${quickService}* di Nunukan.\n• Alamat Jemput:\n• Alamat Tujuan:\n• Catatan:`,
               )}`}
               target="_blank"
-              rel="noreferrer"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-xs font-bold text-white hover:bg-green-700"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#15803d] px-4 py-2 text-xs font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#166534] hover:shadow-lg hover:shadow-green-900/30"
             >
               <MessageCircle className="h-4 w-4" /> Pesan via WhatsApp
             </a>
-          </div>
-        )}
+          ) : (
+            <span
+              aria-live="polite"
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#15803d]/80 px-4 py-2 text-xs font-bold text-white"
+            >
+              <MessageCircle className="h-4 w-4" /> Pesan via WhatsApp
+            </span>
+          )}
+        </div>
       </section>
 
       {/* Layanan */}
@@ -209,14 +231,21 @@ export default function LandingPage() {
           </span>
         </div>
       </section>
+      </main>
 
-      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-500">
-        <div className="mb-2">
-          <Link href="/gabung" className="font-semibold text-zinc-300 underline hover:text-white">
-            Ingin penghasilan tambahan? Daftar Jadi Mitra Kurir GasTech →
+      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs text-zinc-400">
+        <div className="mb-1">
+          <Link
+            href="/gabung"
+            className="group inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 py-2 font-semibold text-zinc-200 underline underline-offset-4 transition-all duration-200 hover:bg-zinc-900 hover:text-white"
+          >
+            Ingin penghasilan tambahan? Daftar Jadi Mitra Kurir GasTech
+            <span aria-hidden="true" className="inline-block transition-transform duration-200 group-hover:translate-x-1">
+              →
+            </span>
           </Link>
         </div>
-        © {new Date().getFullYear()} GasTech — Kabupaten Nunukan • gastech.my.id
+        © {new Date().getFullYear()} GasTech • Kabupaten Nunukan • gastech.my.id
       </footer>
     </div>
   );

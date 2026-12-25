@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /orders
+Disallow: /tracker
+Disallow: /payments
+Disallow: /finance
+Disallow: /couriers
+Disallow: /customers
+Disallow: /areas
+Disallow: /tariff
+Disallow: /admins
+Disallow: /settings
+Disallow: /login
+
+Sitemap: https://gastech.my.id/sitemap.xml

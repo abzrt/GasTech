@@ -11,7 +11,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Plus } from 'lucide-react';
+import { Download, Pencil, Plus, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
@@ -48,6 +48,20 @@ export default function CouriersPage() {
   const [applications, setApplications] = useState<CourierApplication[]>([]);
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingCourier, setEditingCourier] = useState<CourierDoc | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [editForm, setEditForm] = useState({
+    name: '',
+    phone: '',
+    vehicleType: 'MOTOR' as 'MOTOR' | 'CAR',
+    vehicleName: '',
+    plate: '',
+    areaId: '',
+    status: 'ACTIVE' as 'ACTIVE' | 'SUSPENDED',
+    isOnline: false,
+    balance: '0',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
@@ -131,7 +145,57 @@ export default function CouriersPage() {
     await updateDoc(doc(getFirebaseDb(), 'couriers', c.id), {
       status,
       ...(status === 'SUSPENDED' ? { isOnline: false } : {}),
+      updatedAt: serverTimestamp(),
     });
+  }
+
+  function startEdit(c: CourierDoc) {
+    setEditError('');
+    setEditingCourier(c);
+    setEditForm({
+      name: c.name ?? '',
+      phone: c.phone ?? '',
+      vehicleType: c.vehicleType ?? 'MOTOR',
+      vehicleName: c.vehicleName ?? '',
+      plate: c.plate ?? '',
+      areaId: c.areaId ?? '',
+      status: c.status ?? 'ACTIVE',
+      isOnline: Boolean(c.isOnline),
+      balance: String(Math.round(c.balance ?? 0)),
+    });
+  }
+
+  async function onSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingCourier) return;
+    setEditError('');
+    setEditBusy(true);
+    try {
+      const phone = normalizePhone(editForm.phone);
+      if (phone.length < 6) throw new Error('Nomor HP tidak valid.');
+      const area = areas.find((a) => a.id === editForm.areaId);
+      const parsedBalance = Math.round(Number(editForm.balance));
+      if (!Number.isFinite(parsedBalance)) throw new Error('Saldo harus berupa angka bulat.');
+
+      await updateDoc(doc(getFirebaseDb(), 'couriers', editingCourier.id), {
+        name: editForm.name.trim(),
+        phone,
+        vehicleType: editForm.vehicleType,
+        vehicleName: editForm.vehicleName.trim() || '-',
+        plate: editForm.plate.trim().toUpperCase() || '-',
+        areaId: area?.id ?? null,
+        areaName: area?.name ?? null,
+        status: editForm.status,
+        isOnline: editForm.status === 'SUSPENDED' ? false : editForm.isOnline,
+        balance: parsedBalance,
+        updatedAt: serverTimestamp(),
+      });
+      setEditingCourier(null);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Gagal menyimpan perubahan kurir');
+    } finally {
+      setEditBusy(false);
+    }
   }
 
   return (
@@ -354,18 +418,185 @@ export default function CouriersPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <button
-                    onClick={() => void toggleStatus(c)}
-                    className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
-                  >
-                    {c.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(c)}
+                      className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-zinc-100"
+                    >
+                      <Pencil className="h-3 w-3" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleStatus(c)}
+                      className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                    >
+                      {c.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {editingCourier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-[#111111]">Edit Data Kurir</h2>
+                <p className="text-xs text-zinc-500">Perbarui profil, kendaraan, wilayah, status, atau saldo kurir.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCourier(null)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-[#111111]"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={onSaveEdit} className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Kurir *</label>
+                  <input
+                    required
+                    value={editForm.name}
+                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">No HP / WA *</label>
+                  <input
+                    required
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Kendaraan</label>
+                  <select
+                    value={editForm.vehicleType}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, vehicleType: e.target.value as 'MOTOR' | 'CAR' })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  >
+                    <option value="MOTOR">Motor</option>
+                    <option value="CAR">Mobil</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Merk / Tipe</label>
+                  <input
+                    value={editForm.vehicleName}
+                    onChange={(e) => setEditForm({ ...editForm, vehicleName: e.target.value })}
+                    placeholder="Honda Beat / Avanza"
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Plat Nomor</label>
+                  <input
+                    value={editForm.plate}
+                    onChange={(e) => setEditForm({ ...editForm, plate: e.target.value })}
+                    placeholder="KU 1234 AB"
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Wilayah</label>
+                  <select
+                    value={editForm.areaId}
+                    onChange={(e) => setEditForm({ ...editForm, areaId: e.target.value })}
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  >
+                    <option value="">-- Pilih Wilayah --</option>
+                    {areas.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Saldo (Rp)</label>
+                  <input
+                    type="number"
+                    step={1}
+                    value={editForm.balance}
+                    onChange={(e) => setEditForm({ ...editForm, balance: e.target.value })}
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Status Akun</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, status: e.target.value as 'ACTIVE' | 'SUSPENDED' })
+                    }
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+                  >
+                    <option value="ACTIVE">Aktif</option>
+                    <option value="SUSPENDED">Nonaktif</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-sm text-zinc-700">
+                    <input
+                      type="checkbox"
+                      checked={editForm.status === 'SUSPENDED' ? false : editForm.isOnline}
+                      disabled={editForm.status === 'SUSPENDED'}
+                      onChange={(e) => setEditForm({ ...editForm, isOnline: e.target.checked })}
+                      className="h-4 w-4 accent-[#d32f2f]"
+                    />
+                    Status Online (Siap Terima Order)
+                  </label>
+                </div>
+              </div>
+
+              {editError && (
+                <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-[#d32f2f]">
+                  {editError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCourier(null)}
+                  className="rounded-lg border border-zinc-300 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={editBusy}
+                  className="rounded-lg bg-[#d32f2f] px-4 py-2 text-sm font-semibold text-white hover:bg-[#b71c1c] disabled:opacity-60"
+                >
+                  {editBusy ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }

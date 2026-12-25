@@ -10,6 +10,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'promo_tab.dart';
 import 'theme.dart';
 import 'updater.dart';
 
@@ -429,11 +430,14 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           } else if (_tabIndex == 1) {
             return _OrderListTab(uid: widget.uid, courierName: (data['name'] ?? 'Kurir').toString());
+          } else if (_tabIndex == 2) {
+            return _WalletTab(uid: widget.uid, profile: data);
           }
-          return _WalletTab(uid: widget.uid, profile: data);
+          return PromoTab(profile: data);
         },
       ),
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         currentIndex: _tabIndex,
         selectedItemColor: GasTechColors.red,
         onTap: (i) => setState(() => _tabIndex = i),
@@ -441,6 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
           BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
           BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
           BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
+          BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
         ],
       ),
     );

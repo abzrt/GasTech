@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -396,6 +397,38 @@ export default function OrdersPage() {
     }
   }
 
+  async function onClearSimulationData() {
+    const simOrders = orders.filter((o) => {
+      const hay = `${o.customerWa ?? ''} ${o.customerName ?? ''} ${o.pickupAddress ?? ''} ${o.dropoffAddress ?? ''} ${o.note ?? ''}`.toLowerCase();
+      return o.customerWa === '6281234567890' || hay.includes('simulasi');
+    });
+    if (
+      !window.confirm(
+        `Hapus ${simOrders.length} order simulasi, data tracking simulasi, dan pelanggan Budi (Simulasi)? Data order asli tidak akan terhapus.`,
+      )
+    ) {
+      return;
+    }
+    setSimulating(true);
+    try {
+      const db = getFirebaseDb();
+      for (const o of simOrders) {
+        await deleteDoc(doc(db, 'orders', o.id));
+        if (o.code) {
+          await deleteDoc(doc(db, 'publicTracking', o.code)).catch(() => {});
+        }
+      }
+      await deleteDoc(doc(db, 'customers', '6281234567890')).catch(() => {});
+      setActionMsg(
+        `Berhasil menghapus ${simOrders.length} order simulasi, tracking simulasi, dan pelanggan Budi (Simulasi).`,
+      );
+    } catch (err) {
+      setActionMsg(err instanceof Error ? err.message : 'Gagal menghapus data simulasi');
+    } finally {
+      setSimulating(false);
+    }
+  }
+
   async function assignCourier(order: OrderDoc, newCourierId: string) {
     const c = couriers.find((x) => x.id === newCourierId);
     const nextStatus: OrderStatus =
@@ -490,6 +523,15 @@ export default function OrdersPage() {
             className="rounded-lg border border-[#d32f2f] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#d32f2f] hover:bg-red-50 disabled:opacity-60"
           >
             Simulasi Jastip
+          </button>
+          <button
+            type="button"
+            disabled={simulating}
+            onClick={() => void onClearSimulationData()}
+            className="flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-zinc-700 hover:border-red-400 hover:bg-red-50 hover:text-[#d32f2f] disabled:opacity-60"
+          >
+            <Trash2 className="h-4 w-4" />
+            Hapus Simulasi
           </button>
           <button
             onClick={() => setShowForm((v) => !v)}

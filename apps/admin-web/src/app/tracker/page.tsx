@@ -7,6 +7,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   serverTimestamp,
   updateDoc,
@@ -69,6 +70,7 @@ export default function TrackerPage() {
     null,
   );
   const [loadingOsm, setLoadingOsm] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
 
   // Form tambah tempat custom
@@ -240,6 +242,55 @@ export default function TrackerPage() {
     setMsg(`Posisi simulasi ${target.name} diperbarui ke ${nextLat}, ${nextLng}`);
   }
 
+  async function onRefreshTracker() {
+    setRefreshing(true);
+    try {
+      const db = getFirebaseDb();
+      const [cSnap, oSnap, pSnap] = await Promise.all([
+        getDocs(collection(db, 'couriers')),
+        getDocs(collection(db, 'orders')),
+        getDocs(collection(db, 'places')),
+      ]);
+      const nextCouriers = cSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<TrackerCourier, 'id'>),
+      }));
+      const nextOrders = oSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<OrderDoc, 'id'>),
+      }));
+      const nextPlaces = pSnap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: String(data.name ?? ''),
+          category: (data.category as PlaceCategory) ?? 'OTHER',
+          lat: Number(data.lat),
+          lng: Number(data.lng),
+          address: data.address ?? null,
+          source: 'custom' as const,
+        };
+      });
+      setCouriers(nextCouriers);
+      setOrders(nextOrders);
+      setCustomPlaces(nextPlaces);
+      const online = nextCouriers.filter((c) => c.isOnline).length;
+      const active = nextOrders.filter(
+        (o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED',
+      ).length;
+      const time = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      setMsg(`Tracker diperbarui pukul ${time} (${online} kurir online, ${active} order aktif).`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Gagal me-refresh data tracker');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   function copyCoord(lat: number, lng: number, name: string) {
     navigator.clipboard?.writeText(`${lat}, ${lng}`);
     setMsg(`Koordinat ${name} (${lat}, ${lng}) disalin — siap tempel di Order WA!`);
@@ -256,6 +307,15 @@ export default function TrackerPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => void onRefreshTracker()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111111] hover:bg-zinc-50 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-[#d32f2f] ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Memperbarui...' : 'Refresh Tracker'}
+          </button>
           <button
             type="button"
             disabled={loadingOsm}
