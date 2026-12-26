@@ -94,7 +94,16 @@ export default function OrdersPage() {
   const [paymentTiming, setPaymentTiming] = useState<PaymentTiming>('ON_DELIVERY');
   const [courierId, setCourierId] = useState('');
   const [note, setNote] = useState('');
+  const [charterSchedule, setCharterSchedule] = useState('');
+  const [charterDuration, setCharterDuration] = useState('');
   const [items, setItems] = useState<ShoppingItem[]>([{ name: '', qty: 1, estPrice: 0 }]);
+
+  // Inline editor khusus jadwal & lama carteran
+  const [editingCharterId, setEditingCharterId] = useState<string | null>(null);
+  const [editCharterSchedule, setEditCharterSchedule] = useState('');
+  const [editCharterDuration, setEditCharterDuration] = useState('');
+  const [editCharterVehicle, setEditCharterVehicle] = useState<VehicleType>('MOTOR');
+  const [editCharterFare, setEditCharterFare] = useState('');
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -260,6 +269,8 @@ export default function OrdersPage() {
         commission: previewQuote.commission,
         courierNet: previewQuote.courierNet,
         note: note.trim() || null,
+        charterSchedule: serviceType === 'CHARTER' ? charterSchedule.trim() || null : null,
+        charterDuration: serviceType === 'CHARTER' ? charterDuration.trim() || null : null,
         customerWa: wa,
         customerName: customerName.trim() || 'Pelanggan',
         courierId: selectedCourier?.id ?? null,
@@ -301,6 +312,8 @@ export default function OrdersPage() {
       setCustomFare('');
       setCourierId('');
       setNote('');
+      setCharterSchedule('');
+      setCharterDuration('');
       setItems([{ name: '', qty: 1, estPrice: 0 }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat order');
@@ -439,6 +452,27 @@ export default function OrdersPage() {
     } finally {
       setSimulating(false);
     }
+  }
+
+  async function saveCharterDetails(order: OrderDoc) {
+    const fareNum = Math.max(0, Number(editCharterFare) || order.fare);
+    const commission = calcCommission(fareNum, settings.commissionPercent);
+    const shoppingTotal = order.shoppingTotal ?? 0;
+    await updateDoc(doc(getFirebaseDb(), 'orders', order.id), {
+      charterSchedule: editCharterSchedule.trim() || null,
+      charterDuration: editCharterDuration.trim() || null,
+      vehicleType: editCharterVehicle,
+      fare: fareNum,
+      commission,
+      courierNet: fareNum - commission,
+      payment: {
+        ...order.payment,
+        amount: fareNum + shoppingTotal,
+      },
+      updatedAt: serverTimestamp(),
+    });
+    setEditingCharterId(null);
+    setActionMsg(`Detail carteran ${order.code} tersimpan — siap di-assign ke kurir!`);
   }
 
   async function assignCourier(order: OrderDoc, newCourierId: string) {
@@ -796,6 +830,33 @@ export default function OrdersPage() {
             />
           </div>
 
+          {serviceType === 'CHARTER' && (
+            <div className="grid gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-indigo-900">
+                  Jadwal Carteran / Antar Jemput
+                </label>
+                <input
+                  placeholder="Contoh: Senin–Sabtu, 06:30 & 13:00"
+                  value={charterSchedule}
+                  onChange={(e) => setCharterSchedule(e.target.value)}
+                  className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-indigo-900">
+                  Berapa Lama / Durasi Carteran
+                </label>
+                <input
+                  placeholder="Contoh: 1 Bulan (1–30 Jan) / 1 Minggu / Harian"
+                  value={charterDuration}
+                  onChange={(e) => setCharterDuration(e.target.value)}
+                  className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          )}
+
           {previewQuote && !('error' in previewQuote) ? (
             <div className="flex flex-wrap items-center gap-4 rounded-lg bg-zinc-900 px-4 py-3 text-xs text-white">
               <span>
@@ -924,6 +985,100 @@ export default function OrdersPage() {
                   {o.note && (
                     <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
                       <strong>Penjelasan Pesanan:</strong> {o.note}
+                    </div>
+                  )}
+                  {o.serviceType === 'CHARTER' && (
+                    <div className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 text-xs text-indigo-950">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold">🎓 Detail Carteran / Antar Jemput Sekolah</span>
+                        <div className="flex items-center gap-1.5">
+                          {o.status === 'PENDING_ADMIN' && (
+                            <a
+                              href={`https://wa.me/${normalizePhone(o.customerWa)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="h-3 w-3" /> Chat WA Customer
+                            </a>
+                          )}
+                          {o.status !== 'COMPLETED' && o.status !== 'CANCELLED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingCharterId === o.id) {
+                                  setEditingCharterId(null);
+                                } else {
+                                  setEditingCharterId(o.id);
+                                  setEditCharterSchedule(o.charterSchedule ?? '');
+                                  setEditCharterDuration(o.charterDuration ?? '');
+                                  setEditCharterVehicle(o.vehicleType);
+                                  setEditCharterFare(String(o.fare ?? 0));
+                                }
+                              }}
+                              className="rounded-md border border-indigo-300 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              {editingCharterId === o.id ? 'Tutup' : 'Atur Jadwal & Durasi'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 space-y-0.5 text-indigo-900">
+                        <div>
+                          <strong>Jadwal:</strong>{' '}
+                          {o.charterSchedule || (
+                            <span className="italic text-indigo-600">Belum diisi (konfirmasi via WA)</span>
+                          )}
+                        </div>
+                        <div>
+                          <strong>Lama Carteran:</strong>{' '}
+                          {o.charterDuration || (
+                            <span className="italic text-indigo-600">Belum diisi</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {editingCharterId === o.id && (
+                        <div className="mt-2.5 grid gap-2 border-t border-indigo-200 pt-2.5 sm:grid-cols-2">
+                          <input
+                            placeholder="Jadwal (mis: Senin–Sabtu 06:30 & 13:00)"
+                            value={editCharterSchedule}
+                            onChange={(e) => setEditCharterSchedule(e.target.value)}
+                            className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            placeholder="Lama carteran (mis: 1 Bulan / 1 Minggu)"
+                            value={editCharterDuration}
+                            onChange={(e) => setEditCharterDuration(e.target.value)}
+                            className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                          <select
+                            value={editCharterVehicle}
+                            onChange={(e) => setEditCharterVehicle(e.target.value as VehicleType)}
+                            className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="MOTOR">Kendaraan: Motor</option>
+                            <option value="CAR">Kendaraan: Mobil</option>
+                          </select>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder="Tarif kesepakatan (Rp)"
+                              value={editCharterFare}
+                              onChange={(e) => setEditCharterFare(e.target.value)}
+                              className="w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void saveCharterDetails(o)}
+                              className="shrink-0 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
+                            >
+                              Simpan
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                   {o.items && o.items.length > 0 && (

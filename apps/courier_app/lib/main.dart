@@ -176,6 +176,7 @@ Future<void> syncPublicTracking({
 
 const _statusFlow = ['ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED'];
 const _statusLabel = {
+  'PENDING_ADMIN': 'Konfirmasi Admin',
   'WAITING_PAYMENT': 'Menunggu Bayar Awal',
   'SEARCHING': 'Orderan Masuk',
   'ACCEPTED': 'Menuju Jemput',
@@ -1716,6 +1717,34 @@ class _OrderListTabState extends State<_OrderListTab> {
                               style: const TextStyle(fontSize: 12)),
                           Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
                               style: const TextStyle(fontSize: 12)),
+                          if ((o['charterSchedule'] ?? '').toString().isNotEmpty ||
+                              (o['charterDuration'] ?? '').toString().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.indigo.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.indigo.withValues(alpha: 0.35)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if ((o['charterSchedule'] ?? '').toString().isNotEmpty)
+                                    Text(
+                                      'Jadwal Carteran: ${o['charterSchedule']}',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                  if ((o['charterDuration'] ?? '').toString().isNotEmpty)
+                                    Text(
+                                      'Lama Carteran: ${o['charterDuration']}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2660,6 +2689,42 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
             ),
             const SizedBox(height: 6),
             Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
+            if ((o['charterSchedule'] ?? '').toString().isNotEmpty ||
+                (o['charterDuration'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.indigo.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.indigo.withValues(alpha: 0.4)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Detail Carteran Sekolah',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.indigo),
+                    ),
+                    if ((o['charterSchedule'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Jadwal: ${o['charterSchedule']}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                    if ((o['charterDuration'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Lama Carteran: ${o['charterDuration']}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
 
             // Tombol WA + Custom Order + Foto Bukti

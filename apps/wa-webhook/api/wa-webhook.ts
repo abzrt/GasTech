@@ -24,6 +24,7 @@ function generateOrderCode(): string {
 }
 
 const STATUS_ID: Record<string, string> = {
+  PENDING_ADMIN: 'Menunggu Konfirmasi Admin (Carteran)',
   WAITING_PAYMENT: 'Menunggu Pembayaran Awal',
   SEARCHING: 'Sedang Mencari Kurir',
   ACCEPTED: 'Kurir Menuju Titik Jemput',
@@ -237,6 +238,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
     // Filter status di memori agar tidak membutuhkan composite index Firestore
     const ACTIVE_STATUSES = new Set([
+      'PENDING_ADMIN',
       'WAITING_PAYMENT',
       'SEARCHING',
       'ACCEPTED',
@@ -389,12 +391,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         { merge: true },
       );
 
-    // Buat order masuk (SEARCHING) -> langsung muncul realtime di Web Admin & APK Kurir ONLINE
+    const isCharter = selectedService.serviceType === 'CHARTER';
+    const initialStatus = isCharter ? 'PENDING_ADMIN' : 'SEARCHING';
+
+    // Buat order masuk -> CHARTER masuk ke Admin (PENDING_ADMIN), lainnya langsung ke Kurir Idle (SEARCHING)
     await db.collection('orders').add({
       code,
       serviceType: selectedService.serviceType,
       vehicleType: selectedService.vehicleType,
-      status: 'SEARCHING',
+      status: initialStatus,
       pickupAddress: 'Konfirmasi via WA pelanggan',
       pickupLat: 4.135,
       pickupLng: 117.665,
@@ -408,6 +413,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       commission,
       courierNet: fare - commission,
       note: orderNote,
+      charterSchedule: null,
+      charterDuration: null,
       customerWa,
       customerName,
       courierId: null,
@@ -440,7 +447,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .set(
         {
           code,
-          status: 'SEARCHING',
+          status: initialStatus,
           serviceType: selectedService.serviceType,
           areaName,
           courierName: null,
@@ -450,8 +457,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       )
       .catch(() => {});
 
-    const replyText =
-      onlineCount > 0
+    const replyText = isCharter
+      ? `Baik Kak, permintaan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nAdmin GasTech akan segera menghubungi Kakak lewat WhatsApp ini untuk mencocokkan jadwal antar-jemput, lama carteran (harian/mingguan/bulanan), kendaraan (Motor/Mobil), serta tarif kesepakatan ya Kak. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`
+      : onlineCount > 0
         ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready (*${onlineCount} kurir online*). Kurir kami akan segera menghubungi Kakak lewat WhatsApp ini untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
         : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp ini. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
 

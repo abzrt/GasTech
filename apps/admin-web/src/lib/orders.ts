@@ -13,6 +13,7 @@ export type ServiceType = 'RIDE' | 'SEND' | 'SHOP' | 'CHARTER';
 export type VehicleType = 'MOTOR' | 'CAR';
 export type ZoneClass = 'CITY' | 'OUTSIDE' | 'CUSTOM';
 export type OrderStatus =
+  | 'PENDING_ADMIN'
   | 'WAITING_PAYMENT'
   | 'SEARCHING'
   | 'ACCEPTED'
@@ -63,6 +64,8 @@ export interface OrderDoc {
   commission: number;
   courierNet: number;
   note: string | null;
+  charterSchedule?: string | null;
+  charterDuration?: string | null;
   customerWa: string;
   customerName: string;
   courierId: string | null;
@@ -87,6 +90,7 @@ export const SERVICE_LABEL: Record<ServiceType, string> = {
 };
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
+  PENDING_ADMIN: 'Konfirmasi Admin (Carteran)',
   WAITING_PAYMENT: 'Menunggu Bayar Awal',
   SEARCHING: 'Cari Kurir',
   ACCEPTED: 'Kurir Menuju Jemput',
