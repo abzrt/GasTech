@@ -34,6 +34,7 @@ export interface ShoppingItem {
 export interface OrderPayment {
   timing: PaymentTiming;
   method: PaymentMethod | null;
+  qrisOwner?: 'COURIER' | 'ADMIN' | null;
   amount: number;
   uniqueCode: number;
   status: 'PENDING' | 'PAID';
@@ -232,13 +233,17 @@ export async function settleOrderToCourier(orderId: string): Promise<void> {
     let type = 'ORDER_EARNING';
     let note = '';
 
-    if (order.payment.method === 'QRIS') {
+    if (order.payment.method === 'QRIS' && order.payment.qrisOwner !== 'COURIER') {
       delta = fare - commission + shopping;
       type = 'ORDER_EARNING';
       note =
         shopping > 0
-          ? `Order ${order.code} (QRIS): bersih ongkos + ganti belanja ${rupiah(shopping)}`
-          : `Order ${order.code} (QRIS): bersih ongkos`;
+          ? `Order ${order.code} (QRIS Admin): bersih ongkos + ganti belanja ${rupiah(shopping)}`
+          : `Order ${order.code} (QRIS Admin): bersih ongkos`;
+    } else if (order.payment.method === 'QRIS' && order.payment.qrisOwner === 'COURIER') {
+      delta = -commission;
+      type = 'COMMISSION';
+      note = `Order ${order.code} (QRIS Kurir): potongan komisi ${rupiah(commission)}`;
     } else {
       delta = -commission;
       type = 'COMMISSION';

@@ -65,6 +65,7 @@ class _ProfileTabState extends State<ProfileTab> {
   String? _areaName;
   bool _saving = false;
   bool _uploadingPhoto = false;
+  bool _uploadingQris = false;
   bool _initialized = false;
 
   @override
@@ -158,6 +159,111 @@ class _ProfileTabState extends State<ProfileTab> {
     } finally {
       if (mounted) setState(() => _uploadingPhoto = false);
     }
+  }
+
+  Future<void> _pickAndUploadQris(ImageSource source) async {
+    if (!_isActive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: source,
+      imageQuality: 75,
+      maxWidth: 600,
+      maxHeight: 900,
+    );
+    if (picked == null) return;
+
+    setState(() => _uploadingQris = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 250 * 1024) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Ukuran gambar QRIS terlalu besar, crop/kompres sedikit lalu coba lagi.')),
+        );
+        return;
+      }
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      await widget.docRef.update({
+        'qrisImageUrl': dataUri,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      messenger.showSnackBar(
+        const SnackBar(content: Text('QRIS pribadi berhasil disimpan!')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan QRIS: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingQris = false);
+    }
+  }
+
+  Future<void> _removeQris() async {
+    if (!_isActive) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _uploadingQris = true);
+    try {
+      await widget.docRef.update({
+        'qrisImageUrl': null,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      messenger.showSnackBar(const SnackBar(content: Text('QRIS pribadi dihapus.')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Gagal menghapus QRIS: $e')));
+    } finally {
+      if (mounted) setState(() => _uploadingQris = false);
+    }
+  }
+
+  void _showQrisOptions(bool hasQris) {
+    if (!_isActive || _uploadingQris) return;
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'QRIS Pribadi Kurir',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: GasTechColors.red),
+                title: const Text('Pilih Gambar QRIS dari Galeri'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadQris(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: GasTechColors.red),
+                title: const Text('Foto QRIS dengan Kamera'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadQris(ImageSource.camera);
+                },
+              ),
+              if (hasQris)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Colors.grey),
+                  title: const Text('Hapus QRIS Pribadi'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _removeQris();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _showPhotoOptions(bool hasPhoto) {
@@ -396,6 +502,9 @@ class _ProfileTabState extends State<ProfileTab> {
     final photoUrl = (widget.profile['photoUrl'] ?? '').toString();
     final avatarImage = courierAvatarProvider(photoUrl);
     final hasPhoto = avatarImage != null;
+    final qrisUrl = (widget.profile['qrisImageUrl'] ?? '').toString();
+    final qrisImage = courierAvatarProvider(qrisUrl);
+    final hasQris = qrisImage != null;
     final phone = (widget.profile['phone'] ?? '-').toString();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -639,6 +748,74 @@ class _ProfileTabState extends State<ProfileTab> {
                       style: TextStyle(fontSize: 12, color: GasTechColors.red),
                     ),
                   ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        // Kartu QRIS Pribadi Kurir
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.qr_code_2, color: GasTechColors.red),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'QRIS Pribadi Kurir',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: hasQris ? Colors.green.shade100 : Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        hasQris ? 'Terpasang' : 'Belum Ada',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: hasQris ? Colors.green.shade800 : Colors.grey.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Upload gambar QRIS pribadi Anda agar pembayaran QRIS pelanggan langsung masuk ke rekening Anda. Komisi aplikasi 10% tetap terpotong otomatis dari saldo deposit.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+                ),
+                if (hasQris) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image(image: qrisImage, height: 200, fit: BoxFit.contain),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: (!_isActive || _uploadingQris) ? null : () => _showQrisOptions(hasQris),
+                    icon: const Icon(Icons.qr_code_scanner, color: GasTechColors.red),
+                    label: Text(
+                      _uploadingQris
+                          ? 'Menyimpan QRIS...'
+                          : (hasQris ? 'Ganti / Hapus QRIS Pribadi' : 'Upload QRIS Pribadi'),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

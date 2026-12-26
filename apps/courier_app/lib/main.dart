@@ -377,6 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _chatStream;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _myOrdersStream;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _incomingOrdersStream;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _settingsStream;
   int _tabIndex = 0;
   StreamSubscription<Position>? _gpsSub;
   final Set<String> _alertedOrderIds = {};
@@ -410,6 +411,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .where('status', isEqualTo: 'SEARCHING')
         .where('courierId', isNull: true)
         .snapshots();
+    _settingsStream = FirebaseFirestore.instance.collection('settings').doc('app').snapshots();
     _loadReadBroadcasts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestAllEssentialPermissions();
@@ -723,18 +725,28 @@ class _HomeScreenState extends State<HomeScreen> {
               }
 
               if (_tabIndex == 0) {
-                bodyWidget = _OrdersTab(
-                  uid: widget.uid,
-                  profile: data,
-                  docRef: docRef,
-                  myOrdersStream: _myOrdersStream,
-                  incomingOrdersStream: _incomingOrdersStream,
-                  onIncomingIds: _triggerIncomingAlert,
-                  onOpenProfile: () => setState(() => _tabIndex = 4),
-                  latestUnreadBroadcast:
-                      unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
-                  unreadBroadcastCount: unreadBroadcasts.length,
-                  onOpenNotifications: openNotifications,
+                bodyWidget = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: _settingsStream,
+                  builder: (context, sSnap) {
+                    final sData = sSnap.data?.data();
+                    final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                    final adminQris = (sData?['qrisImageUrl'] ?? '').toString();
+                    return _OrdersTab(
+                      uid: widget.uid,
+                      profile: data,
+                      docRef: docRef,
+                      myOrdersStream: _myOrdersStream,
+                      incomingOrdersStream: _incomingOrdersStream,
+                      courierMinBalance: minBal,
+                      adminQrisUrl: adminQris,
+                      onIncomingIds: _triggerIncomingAlert,
+                      onOpenProfile: () => setState(() => _tabIndex = 4),
+                      latestUnreadBroadcast:
+                          unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
+                      unreadBroadcastCount: unreadBroadcasts.length,
+                      onOpenNotifications: openNotifications,
+                    );
+                  },
                 );
               } else if (_tabIndex == 1) {
                 bodyWidget = _OrderListTab(
@@ -919,6 +931,8 @@ class _OrdersTab extends StatelessWidget {
     required this.docRef,
     required this.myOrdersStream,
     required this.incomingOrdersStream,
+    required this.courierMinBalance,
+    required this.adminQrisUrl,
     required this.onIncomingIds,
     required this.onOpenProfile,
     required this.latestUnreadBroadcast,
@@ -931,6 +945,8 @@ class _OrdersTab extends StatelessWidget {
   final DocumentReference<Map<String, dynamic>> docRef;
   final Stream<QuerySnapshot<Map<String, dynamic>>> myOrdersStream;
   final Stream<QuerySnapshot<Map<String, dynamic>>> incomingOrdersStream;
+  final int courierMinBalance;
+  final String adminQrisUrl;
   final void Function(List<String>) onIncomingIds;
   final VoidCallback onOpenProfile;
   final CourierBroadcastItem? latestUnreadBroadcast;
@@ -939,6 +955,17 @@ class _OrdersTab extends StatelessWidget {
 
   Future<void> _claimOrder(BuildContext context, String orderId, Map<String, dynamic> order) async {
     final messenger = ScaffoldMessenger.of(context);
+    final balance = ((profile['balance'] ?? 0) as num).round();
+    if (balance <= courierMinBalance) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Saldo mencapai batas minus (Rp$balance / batas Rp$courierMinBalance). Setor komisi ke Admin terlebih dahulu.',
+          ),
+        ),
+      );
+      return;
+    }
     final courierName = (profile['name'] ?? 'Kurir').toString();
     try {
       await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -976,13 +1003,44 @@ class _OrdersTab extends StatelessWidget {
     }
   }
 
+  void _showAdminTopupQris(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Setor / Top-Up Komisi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Scan QRIS Admin GasTech di bawah untuk setor komisi, lalu konfirmasi lewat Chat Admin agar saldo segera diperbarui.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            if (adminQrisUrl.isNotEmpty)
+              Image.network(adminQrisUrl, height: 220, fit: BoxFit.contain)
+            else
+              const Text(
+                'QRIS Admin belum diatur di menu Pengaturan admin.',
+                style: TextStyle(fontSize: 12, color: GasTechColors.red),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isOnline = profile['isOnline'] == true;
     final active = profile['status'] == 'ACTIVE';
-    final balance = profile['balance'] ?? 0;
+    final balance = ((profile['balance'] ?? 0) as num).round();
+    final isBalanceBlocked = balance <= courierMinBalance;
     final courierName = (profile['name'] ?? 'Kurir').toString();
     final photoUrl = (profile['photoUrl'] ?? '').toString();
+    final courierQrisUrl = (profile['qrisImageUrl'] ?? '').toString();
     final vehicleName = (profile['vehicleName'] ?? '').toString().trim();
 
     return ListView(
@@ -1091,9 +1149,9 @@ class _OrdersTab extends StatelessWidget {
                   ),
                 ),
                 Switch(
-                  value: isOnline,
+                  value: isOnline && !isBalanceBlocked,
                   activeColor: GasTechColors.red,
-                  onChanged: active
+                  onChanged: (active && !isBalanceBlocked)
                       ? (val) => docRef.update({
                             'isOnline': val,
                             'lastSeenAt': FieldValue.serverTimestamp(),
@@ -1104,6 +1162,48 @@ class _OrdersTab extends StatelessWidget {
             ),
           ),
         ),
+        if (isBalanceBlocked) ...[
+          const SizedBox(height: 10),
+          Card(
+            color: GasTechColors.red.withValues(alpha: 0.12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: GasTechColors.red, width: 1.4),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.lock_outline, color: GasTechColors.red, size: 18),
+                      SizedBox(width: 6),
+                      Text(
+                        'Batas Saldo Minus Tercapai',
+                        style: TextStyle(fontWeight: FontWeight.bold, color: GasTechColors.red),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Saldo Anda Rp$balance (batas Rp$courierMinBalance). Setor komisi ke QRIS Admin agar akun bisa ONLINE & menerima order lagi.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showAdminTopupQris(context),
+                      icon: const Icon(Icons.qr_code_2, color: GasTechColors.red),
+                      label: const Text('Lihat QRIS Admin (Setor Komisi)'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         Card(
           color: GasTechColors.black,
@@ -1147,7 +1247,7 @@ class _OrdersTab extends StatelessWidget {
           ),
         ),
 
-        if (isOnline && active) ...[
+        if (isOnline && active && !isBalanceBlocked) ...[
           const SizedBox(height: 16),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: incomingOrdersStream,
@@ -1305,6 +1405,8 @@ class _OrdersTab extends StatelessWidget {
                         order: doc.data(),
                         uid: uid,
                         courierName: courierName,
+                        courierQrisUrl: courierQrisUrl,
+                        adminQrisUrl: adminQrisUrl,
                       )),
               ],
             );
@@ -1973,12 +2075,16 @@ class ActiveOrderCard extends StatefulWidget {
     required this.order,
     required this.uid,
     required this.courierName,
+    this.courierQrisUrl = '',
+    this.adminQrisUrl = '',
   });
 
   final String orderId;
   final Map<String, dynamic> order;
   final String uid;
   final String courierName;
+  final String courierQrisUrl;
+  final String adminQrisUrl;
 
   @override
   State<ActiveOrderCard> createState() => _ActiveOrderCardState();
@@ -2118,8 +2224,12 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
       final alreadyPaid = payment['status'] == 'PAID';
 
       if (!alreadyPaid) {
+        final hasCourierQris = courierAvatarProvider(widget.courierQrisUrl) != null;
         payment['status'] = 'PAID';
         payment['method'] = _selectedMethod;
+        if (_selectedMethod == 'QRIS') {
+          payment['qrisOwner'] = hasCourierQris ? 'COURIER' : 'ADMIN';
+        }
         payment['markedBy'] = 'courier:${widget.uid}';
         payment['paidAt'] = Timestamp.now();
       }
@@ -2489,28 +2599,69 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                     ),
                   ],
                 ),
-                if (_selectedMethod == 'QRIS')
-                  StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance.collection('settings').doc('app').snapshots(),
-                    builder: (context, snap) {
-                      final url = (snap.data?.data()?['qrisImageUrl'] ?? '') as String;
-                      if (url.isEmpty) {
+                if (_selectedMethod == 'QRIS') ...[
+                  Builder(
+                    builder: (_) {
+                      final personalQris = courierAvatarProvider(widget.courierQrisUrl);
+                      if (personalQris != null) {
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.green.shade100,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  'QRIS Pribadi Kurir • Komisi dipotong dari saldo',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Center(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image(image: personalQris, height: 220, fit: BoxFit.contain),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      if (widget.adminQrisUrl.isEmpty) {
                         return const Padding(
                           padding: EdgeInsets.only(top: 8),
                           child: Text(
-                            'URL gambar QRIS belum diatur di menu Pengaturan admin.',
+                            'Belum ada QRIS pribadi maupun QRIS admin. Upload QRIS Anda di tab Profil.',
                             style: TextStyle(fontSize: 11),
                           ),
                         );
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 10),
-                        child: Center(
-                          child: Image.network(url, height: 220, fit: BoxFit.contain),
+                        child: Column(
+                          children: [
+                            const Text(
+                              'QRIS Admin GasTech (Upload QRIS Anda di tab Profil untuk pakai QRIS pribadi)',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 10, color: Colors.grey),
+                            ),
+                            const SizedBox(height: 6),
+                            Center(
+                              child: Image.network(widget.adminQrisUrl, height: 220, fit: BoxFit.contain),
+                            ),
+                          ],
                         ),
                       );
                     },
                   ),
+                ],
                 const SizedBox(height: 12),
               ],
               ElevatedButton(
