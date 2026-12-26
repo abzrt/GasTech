@@ -56,6 +56,7 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _areasStream;
   final _nameCtrl = TextEditingController();
   final _vehicleNameCtrl = TextEditingController();
   final _plateCtrl = TextEditingController();
@@ -71,6 +72,10 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   void initState() {
     super.initState();
+    _areasStream = FirebaseFirestore.instance
+        .collection('serviceAreas')
+        .where('active', isEqualTo: true)
+        .snapshots();
     _syncFromProfile(widget.profile);
   }
 
@@ -476,6 +481,9 @@ class _ProfileTabState extends State<ProfileTab> {
         ),
       ),
     );
+    oldCtrl.dispose();
+    newCtrl.dispose();
+    confirmCtrl.dispose();
   }
 
   Future<void> _confirmLogout() async {
@@ -698,10 +706,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
                 const SizedBox(height: 14),
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('serviceAreas')
-                      .where('active', isEqualTo: true)
-                      .snapshots(),
+                  stream: _areasStream,
                   builder: (context, snap) {
                     final docs = snap.data?.docs ?? [];
                     final validIds = docs.map((d) => d.id).toSet();

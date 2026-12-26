@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -271,6 +271,13 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passCtrl = TextEditingController();
   bool _busy = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _phoneCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _login() async {
     setState(() {
@@ -1566,16 +1573,22 @@ class _OrderListTab extends StatefulWidget {
 }
 
 class _OrderListTabState extends State<_OrderListTab> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _ordersStream;
   String _filter = 'ALL';
 
   @override
-  Widget build(BuildContext context) {
-    final query = FirebaseFirestore.instance
+  void initState() {
+    super.initState();
+    _ordersStream = FirebaseFirestore.instance
         .collection('orders')
         .where('courierId', isEqualTo: widget.uid)
         .orderBy('createdAt', descending: true)
-        .limit(50);
+        .limit(50)
+        .snapshots();
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return Column(
       children: [
         Padding(
@@ -1592,9 +1605,9 @@ class _OrderListTabState extends State<_OrderListTab> {
         ),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: query.snapshots(),
+            stream: _ordersStream,
             builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
+              if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
               final all = snap.data?.docs ?? [];
@@ -1766,6 +1779,9 @@ class _WalletTab extends StatefulWidget {
 }
 
 class _WalletTabState extends State<_WalletTab> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _withdrawalsStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _ledgerStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _walletOrdersStream;
   final _amountCtrl = TextEditingController();
   final _accountNumCtrl = TextEditingController();
   final _holderNameCtrl = TextEditingController();
@@ -1777,6 +1793,24 @@ class _WalletTabState extends State<_WalletTab> {
   @override
   void initState() {
     super.initState();
+    _withdrawalsStream = FirebaseFirestore.instance
+        .collection('withdrawals')
+        .where('courierId', isEqualTo: widget.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(10)
+        .snapshots();
+    _ledgerStream = FirebaseFirestore.instance
+        .collection('ledger')
+        .where('courierId', isEqualTo: widget.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(20)
+        .snapshots();
+    _walletOrdersStream = FirebaseFirestore.instance
+        .collection('orders')
+        .where('courierId', isEqualTo: widget.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(100)
+        .snapshots();
     _holderNameCtrl.text = (widget.profile['name'] ?? '').toString();
     _loadSavedDestination();
   }
@@ -1878,18 +1912,8 @@ class _WalletTabState extends State<_WalletTab> {
   @override
   Widget build(BuildContext context) {
     final balance = (widget.profile['balance'] ?? 0) as int;
-    final withdrawalsStream = FirebaseFirestore.instance
-        .collection('withdrawals')
-        .where('courierId', isEqualTo: widget.uid)
-        .orderBy('createdAt', descending: true)
-        .limit(10)
-        .snapshots();
-    final ledgerStream = FirebaseFirestore.instance
-        .collection('ledger')
-        .where('courierId', isEqualTo: widget.uid)
-        .orderBy('createdAt', descending: true)
-        .limit(20)
-        .snapshots();
+    final withdrawalsStream = _withdrawalsStream;
+    final ledgerStream = _ledgerStream;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1939,12 +1963,7 @@ class _WalletTabState extends State<_WalletTab> {
         const SizedBox(height: 12),
         // Ringkasan Pendapatan (Hari Ini, Minggu Ini, Bulan Ini)
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('orders')
-              .where('courierId', isEqualTo: widget.uid)
-              .orderBy('createdAt', descending: true)
-              .limit(100)
-              .snapshots(),
+          stream: _walletOrdersStream,
           builder: (context, oSnap) {
             final now = DateTime.now();
             final startToday = DateTime(now.year, now.month, now.day);
@@ -2280,33 +2299,51 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   }
 
   Future<void> _uploadProofPhoto() async {
+    final existing = List<String>.from((widget.order['photos'] as List?) ?? []);
+    if (existing.length >= 3) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Maksimal 3 foto bukti per order.')),
+        );
+      }
+      return;
+    }
+
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1280);
+    final picked = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 60,
+      maxWidth: 640,
+      maxHeight: 640,
+    );
     if (picked == null) return;
 
     setState(() => _uploadingPhoto = true);
     try {
-      final file = File(picked.path);
-      final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final ref = FirebaseStorage.instance.ref('proofs/${widget.orderId}/$name');
-      await ref.putFile(file);
-      final url = await ref.getDownloadURL();
-
-      final existing = List<String>.from((widget.order['photos'] as List?) ?? []);
-      existing.add(url);
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 220 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Ukuran foto terlalu besar, coba ambil ulang.')),
+          );
+        }
+        return;
+      }
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      existing.add(dataUri);
       await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update({
         'photos': existing,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Foto bukti berhasil diunggah ke Admin!')),
+          const SnackBar(content: Text('Foto bukti berhasil tersimpan & terkirim ke Admin!')),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal upload foto (pastikan Firebase Storage aktif): $e')),
+          SnackBar(content: Text('Gagal menyimpan foto bukti: $e')),
         );
       }
     } finally {
@@ -2317,13 +2354,20 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   Future<void> _saveCustomDetails() async {
     setState(() => _busy = true);
     try {
+      final db = FirebaseFirestore.instance;
       final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
       final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
-      final commission = (fare * 0.10).round();
+      var commPct = 10.0;
+      try {
+        final sSnap = await db.collection('settings').doc('app').get();
+        final rawPct = sSnap.data()?['commissionPercent'];
+        if (rawPct is num && rawPct >= 0 && rawPct <= 100) commPct = rawPct.toDouble();
+      } catch (_) {}
+      final commission = ((fare * commPct) / 100).round();
       final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
       payment['amount'] = fare + shopping;
 
-      await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update({
+      await db.collection('orders').doc(widget.orderId).update({
         'serviceType': _serviceType,
         'pickupAddress': _pickupCtrl.text.trim().isEmpty ? '-' : _pickupCtrl.text.trim(),
         'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),

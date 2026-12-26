@@ -19,6 +19,7 @@ class CourierChatScreen extends StatefulWidget {
 }
 
 class _CourierChatScreenState extends State<CourierChatScreen> {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _msgStream;
   final _textCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   bool _sending = false;
@@ -29,6 +30,7 @@ class _CourierChatScreenState extends State<CourierChatScreen> {
   @override
   void initState() {
     super.initState();
+    _msgStream = _roomRef.collection('messages').orderBy('createdAt', descending: false).snapshots();
     _markRead();
   }
 
@@ -118,7 +120,6 @@ class _CourierChatScreenState extends State<CourierChatScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final msgStream = _roomRef.collection('messages').orderBy('createdAt', descending: false).snapshots();
 
     return Scaffold(
       appBar: AppBar(
@@ -134,9 +135,9 @@ class _CourierChatScreenState extends State<CourierChatScreen> {
         children: [
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: msgStream,
+              stream: _msgStream,
               builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
                   return const Center(child: CircularProgressIndicator(color: GasTechColors.red));
                 }
                 final docs = snap.data?.docs ?? [];
