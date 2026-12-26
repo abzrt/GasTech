@@ -375,6 +375,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _courierStream;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _broadcastsStream;
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _chatStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _myOrdersStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _incomingOrdersStream;
   int _tabIndex = 0;
   StreamSubscription<Position>? _gpsSub;
   final Set<String> _alertedOrderIds = {};
@@ -396,6 +398,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _chatStream = FirebaseFirestore.instance
         .collection('courierChats')
         .doc(widget.uid)
+        .snapshots();
+    _myOrdersStream = FirebaseFirestore.instance
+        .collection('orders')
+        .where('courierId', isEqualTo: widget.uid)
+        .orderBy('createdAt', descending: true)
+        .limit(10)
+        .snapshots();
+    _incomingOrdersStream = FirebaseFirestore.instance
+        .collection('orders')
+        .where('status', isEqualTo: 'SEARCHING')
+        .where('courierId', isNull: true)
         .snapshots();
     _loadReadBroadcasts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -714,6 +727,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   uid: widget.uid,
                   profile: data,
                   docRef: docRef,
+                  myOrdersStream: _myOrdersStream,
+                  incomingOrdersStream: _incomingOrdersStream,
                   onIncomingIds: _triggerIncomingAlert,
                   onOpenProfile: () => setState(() => _tabIndex = 4),
                   latestUnreadBroadcast:
@@ -902,6 +917,8 @@ class _OrdersTab extends StatelessWidget {
     required this.uid,
     required this.profile,
     required this.docRef,
+    required this.myOrdersStream,
+    required this.incomingOrdersStream,
     required this.onIncomingIds,
     required this.onOpenProfile,
     required this.latestUnreadBroadcast,
@@ -912,6 +929,8 @@ class _OrdersTab extends StatelessWidget {
   final String uid;
   final Map<String, dynamic> profile;
   final DocumentReference<Map<String, dynamic>> docRef;
+  final Stream<QuerySnapshot<Map<String, dynamic>>> myOrdersStream;
+  final Stream<QuerySnapshot<Map<String, dynamic>>> incomingOrdersStream;
   final void Function(List<String>) onIncomingIds;
   final VoidCallback onOpenProfile;
   final CourierBroadcastItem? latestUnreadBroadcast;
@@ -965,17 +984,6 @@ class _OrdersTab extends StatelessWidget {
     final courierName = (profile['name'] ?? 'Kurir').toString();
     final photoUrl = (profile['photoUrl'] ?? '').toString();
     final vehicleName = (profile['vehicleName'] ?? '').toString().trim();
-
-    final myOrdersQuery = FirebaseFirestore.instance
-        .collection('orders')
-        .where('courierId', isEqualTo: uid)
-        .orderBy('createdAt', descending: true)
-        .limit(10);
-
-    final incomingQuery = FirebaseFirestore.instance
-        .collection('orders')
-        .where('status', isEqualTo: 'SEARCHING')
-        .where('courierId', isNull: true);
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1142,7 +1150,7 @@ class _OrdersTab extends StatelessWidget {
         if (isOnline && active) ...[
           const SizedBox(height: 16),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: incomingQuery.snapshots(),
+            stream: incomingOrdersStream,
             builder: (context, snap) {
               final incoming = snap.data?.docs ?? [];
               if (incoming.isEmpty) return const SizedBox.shrink();
@@ -1228,9 +1236,9 @@ class _OrdersTab extends StatelessWidget {
         const Text('Order Aktif Saya', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: myOrdersQuery.snapshots(),
+          stream: myOrdersStream,
           builder: (context, orderSnap) {
-            if (orderSnap.connectionState == ConnectionState.waiting) {
+            if (orderSnap.connectionState == ConnectionState.waiting && !orderSnap.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
             final docs = orderSnap.data?.docs ?? [];

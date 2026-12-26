@@ -7,21 +7,32 @@ import 'permissions_helper.dart';
 import 'theme.dart';
 import 'updater.dart';
 
-/// Mengubah `photoUrl` (data:image base64 atau http/https) menjadi ImageProvider.
+final Map<String, ImageProvider> _avatarProviderCache = {};
+
+/// Mengubah `photoUrl` (data:image base64 atau http/https) menjadi ImageProvider ter-cache agar tidak berkedip.
 ImageProvider? courierAvatarProvider(String photoUrl) {
+  if (photoUrl.isEmpty) return null;
+  final cached = _avatarProviderCache[photoUrl];
+  if (cached != null) return cached;
+
+  ImageProvider? provider;
   if (photoUrl.startsWith('data:image/')) {
     final comma = photoUrl.indexOf(',');
     if (comma != -1) {
       try {
-        return MemoryImage(base64Decode(photoUrl.substring(comma + 1)));
+        provider = MemoryImage(base64Decode(photoUrl.substring(comma + 1)));
       } catch (_) {
         return null;
       }
     }
   } else if (photoUrl.startsWith('http')) {
-    return NetworkImage(photoUrl);
+    provider = NetworkImage(photoUrl);
   }
-  return null;
+  if (provider != null) {
+    if (_avatarProviderCache.length > 8) _avatarProviderCache.clear();
+    _avatarProviderCache[photoUrl] = provider;
+  }
+  return provider;
 }
 
 class ProfileTab extends StatefulWidget {
