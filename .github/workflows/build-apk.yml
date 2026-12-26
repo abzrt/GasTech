@@ -97,7 +97,7 @@ jobs:
                   1,
               )
           if "desugar_jdk_libs" not in t:
-              t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              t += '\ndependencies {\n    implementation("androidx.core:core-ktx:1.13.1")\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
           p.write_text(t)
           PY
           elif [ -f "android/app/build.gradle" ]; then
@@ -117,7 +117,7 @@ jobs:
                   1,
               )
           if "desugar_jdk_libs" not in t:
-              t += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+              t += '\ndependencies {\n    implementation "androidx.core:core-ktx:1.13.1"\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
           p.write_text(t)
           PY
           fi
@@ -192,12 +192,12 @@ jobs:
               inject = "\n    ".join(missing) + "\n    <application"
               text = text.replace("<application", inject, 1)
 
-          # Tambah FileProvider untuk instalasi APK langsung dari dalam aplikasi (tanpa browser)
-          if "android.support.FILE_PROVIDER_PATHS" not in text:
+          # Tambah FileProvider khusus (.ApkFileProvider) agar tidak bentrok dengan plugin lain
+          if "ApkFileProvider" not in text:
               provider_xml = (
                   '        <provider\n'
-                  '            android:name="androidx.core.content.FileProvider"\n'
-                  '            android:authorities="${applicationId}.fileprovider"\n'
+                  '            android:name=".ApkFileProvider"\n'
+                  '            android:authorities="${applicationId}.apkfileprovider"\n'
                   '            android:exported="false"\n'
                   '            android:grantUriPermissions="true">\n'
                   '            <meta-data\n'
@@ -235,6 +235,8 @@ jobs:
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
 
+          class ApkFileProvider : FileProvider()
+
           class MainActivity : FlutterActivity() {{
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
                   super.configureFlutterEngine(flutterEngine)
@@ -262,7 +264,7 @@ jobs:
                                   }}
                                   try {{
                                       val file = File(path)
-                                      val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                                      val uri = FileProvider.getUriForFile(this, "$packageName.apkfileprovider", file)
                                       val installIntent = Intent(Intent.ACTION_VIEW).apply {{
                                           setDataAndType(uri, "application/vnd.android.package-archive")
                                           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
