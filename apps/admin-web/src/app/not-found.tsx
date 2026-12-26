@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#111111] px-4 text-center text-white">
-      <main id="main-content" className="page-enter mx-auto max-w-md">
+      <main id="main-content" tabIndex={-1} className="page-enter mx-auto max-w-md outline-none">
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/30 bg-red-500/10 text-[#d32f2f]">
           <Compass className="h-7 w-7" />
         </div>

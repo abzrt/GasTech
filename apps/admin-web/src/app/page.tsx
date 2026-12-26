@@ -106,7 +106,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main id="main-content" className="page-enter">
+      <main id="main-content" tabIndex={-1} className="page-enter outline-none">
       {/* Hero */}
       <section className="mx-auto max-w-5xl px-4 pb-14 pt-12 text-center sm:pt-16">
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-red-500/30 bg-red-500/10 px-3.5 py-1 text-xs font-semibold text-red-400">
@@ -114,51 +114,30 @@ export default function LandingPage() {
         </div>
         <h1 className="font-display mx-auto max-w-2xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
           Antar Penumpang, Barang &amp; Jastip{' '}
-          <span className="text-[#d32f2f]">Cukup Chat WA</span>
+          <span className="whitespace-nowrap text-[#d32f2f]">Cukup Chat WA</span>
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-sm text-zinc-300 sm:text-base">
           Tanpa perlu instal aplikasi. Tarif flat transparan, kurir lokal terverifikasi, dan status
           pesanan bisa dilacak langsung secara realtime di <strong>gastech.my.id</strong>.
         </p>
 
-        {/* Kotak Lacak Pesanan */}
-        <form
-          onSubmit={onTrack}
-          className="mx-auto mt-8 flex max-w-xl flex-col gap-2.5 sm:flex-row"
-        >
+        {/* Pesan Cepat via WhatsApp — CTA Utama sesuai headline "Cukup Chat WA" */}
+        <div className="mx-auto mt-8 flex min-h-[64px] max-w-xl flex-col items-stretch justify-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-            <input
-              aria-label="Masukkan kode order pesanan"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="Kode order (contoh: GT-4821)"
-              className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-400 outline-none transition-colors focus:border-[#d32f2f]"
-            />
+            <Bike className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d32f2f]" />
+            <select
+              aria-label="Pilih layanan pesan WhatsApp"
+              value={quickService}
+              onChange={(e) => setQuickService(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-zinc-700 bg-zinc-950 py-2 pl-10 pr-3.5 text-xs font-semibold text-white outline-none focus:border-[#d32f2f]"
+            >
+              <option value="Ojek Motor">Ojek Motor</option>
+              <option value="Antar Mobil">Antar Mobil</option>
+              <option value="Kirim Barang">Kirim Barang</option>
+              <option value="Jastip / Titip Beli">Jastip / Titip Beli</option>
+              <option value="Carteran / Antar Jemput Anak Sekolah">Carteran / Antar Jemput Sekolah</option>
+            </select>
           </div>
-          <button
-            type="submit"
-            className="group inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#d32f2f] px-5 py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#b71c1c] hover:shadow-lg hover:shadow-red-900/30"
-          >
-            Lacak Pesanan
-            <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-          </button>
-        </form>
-
-        {/* Pesan Cepat via WhatsApp (dirender langsung untuk mencegah layout shift / CLS) */}
-        <div className="mx-auto mt-4 flex min-h-[64px] max-w-xl flex-col items-stretch justify-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
-          <select
-            aria-label="Pilih layanan pesan WhatsApp"
-            value={quickService}
-            onChange={(e) => setQuickService(e.target.value)}
-            className="min-h-[44px] w-full flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-white outline-none focus:border-[#d32f2f]"
-          >
-            <option value="Ojek Motor">🛵 Ojek Motor</option>
-            <option value="Antar Mobil">🚗 Antar Mobil</option>
-            <option value="Kirim Barang">📦 Kirim Barang</option>
-            <option value="Jastip / Titip Beli">🍔 Jastip / Titip Beli</option>
-            <option value="Carteran / Antar Jemput Anak Sekolah">🎒 Carteran / Antar Jemput Sekolah</option>
-          </select>
           {adminWa ? (
             <a
               href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
@@ -180,6 +159,30 @@ export default function LandingPage() {
             </span>
           )}
         </div>
+
+        {/* Kotak Lacak Pesanan */}
+        <form
+          onSubmit={onTrack}
+          className="mx-auto mt-3.5 flex max-w-xl flex-col gap-2.5 sm:flex-row"
+        >
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              aria-label="Masukkan kode order pesanan"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Kode order (contoh: GT-4821)"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-400 outline-none transition-colors focus:border-[#d32f2f]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="group inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#d32f2f] hover:bg-[#d32f2f]"
+          >
+            Lacak Pesanan
+            <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+          </button>
+        </form>
       </section>
 
       {/* Layanan */}

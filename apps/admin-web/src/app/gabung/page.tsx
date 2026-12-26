@@ -61,7 +61,7 @@ export default function GabungPage() {
 
   return (
     <div className="min-h-screen bg-[#111111] px-4 py-8 text-white">
-      <main id="main-content" className="page-enter mx-auto max-w-md">
+      <main id="main-content" tabIndex={-1} className="page-enter mx-auto max-w-md outline-none">
         <Link
           href="/"
           className="group mb-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg py-2 pr-3 text-xs font-medium text-zinc-300 underline-offset-4 transition-all duration-200 hover:text-white hover:underline"
@@ -82,7 +82,8 @@ export default function GabungPage() {
             Daftar Mitra Kurir Gas<span className="text-[#d32f2f]">Tech</span>
           </h1>
           <p className="mt-1 text-xs text-zinc-400">
-            Komisi ringan 10% • Pencairan saldo fleksibel • Kabupaten Nunukan
+            Komisi ringan 10% • Pencairan saldo fleksibel •{' '}
+            <span className="whitespace-nowrap">Kabupaten Nunukan</span>
           </p>
         </div>
 
