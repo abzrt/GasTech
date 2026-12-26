@@ -246,17 +246,6 @@ export default function LandingPage() {
       </main>
 
       <footer className="border-t border-zinc-800/80 px-6 py-6 text-center text-xs text-zinc-300">
-        <div className="mb-1">
-          <Link
-            href="/gabung"
-            className="group inline-flex min-h-[44px] flex-wrap items-center justify-center gap-1 rounded-lg px-3 py-2 font-semibold text-zinc-100 underline underline-offset-4 transition-all duration-200 hover:bg-zinc-900 hover:text-white"
-          >
-            Ingin penghasilan tambahan? Daftar Jadi Mitra Kurir GasTech
-            <span aria-hidden="true" className="inline-block transition-transform duration-200 group-hover:translate-x-1">
-              →
-            </span>
-          </Link>
-        </div>
         © {new Date().getFullYear()} GasTech • Kabupaten Nunukan • gastech.my.id
       </footer>
     </div>
