@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Bike,
   Car,
+  ChevronDown,
   Package,
   ShoppingBag,
   Search,
@@ -19,13 +20,37 @@ import {
 } from 'lucide-react';
 import { normalizePhone } from '@/lib/geo';
 
+const QUICK_SERVICES = [
+  { value: 'Ojek Motor', label: 'Ojek Motor', Icon: Bike },
+  { value: 'Antar Jemput (Mobil)', label: 'Antar Jemput (Mobil)', Icon: Car },
+  { value: 'Kirim Barang', label: 'Kirim Barang', Icon: Package },
+  { value: 'Jastip / Titip Beli', label: 'Jastip / Titip Beli', Icon: ShoppingBag },
+  {
+    value: 'Carteran / Antar Jemput Anak Sekolah',
+    label: 'Carteran / Antar Jemput Sekolah',
+    Icon: GraduationCap,
+  },
+] as const;
+
 export default function LandingPage() {
   const router = useRouter();
   const [code, setCode] = useState('');
   const [logoClicks, setLogoClicks] = useState(0);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminWa, setAdminWa] = useState('');
-  const [quickService, setQuickService] = useState('Ojek Motor');
+  const [quickService, setQuickService] = useState<string>(QUICK_SERVICES[0].value);
+  const [serviceMenuOpen, setServiceMenuOpen] = useState(false);
+  const serviceMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (serviceMenuRef.current && !serviceMenuRef.current.contains(e.target as Node)) {
+        setServiceMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,20 +148,68 @@ export default function LandingPage() {
 
         {/* Pesan Cepat via WhatsApp — CTA Utama sesuai headline "Cukup Chat WA" */}
         <div className="mx-auto mt-8 flex min-h-[64px] max-w-xl flex-col items-stretch justify-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Bike className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d32f2f]" />
-            <select
-              aria-label="Pilih layanan pesan WhatsApp"
-              value={quickService}
-              onChange={(e) => setQuickService(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-zinc-700 bg-zinc-950 py-2 pl-10 pr-3.5 text-xs font-semibold text-white outline-none focus:border-[#d32f2f]"
-            >
-              <option value="Ojek Motor">Ojek Motor</option>
-              <option value="Antar Jemput (Mobil)">Antar Jemput (Mobil)</option>
-              <option value="Kirim Barang">Kirim Barang</option>
-              <option value="Jastip / Titip Beli">Jastip / Titip Beli</option>
-              <option value="Carteran / Antar Jemput Anak Sekolah">Carteran / Antar Jemput Sekolah</option>
-            </select>
+          <div ref={serviceMenuRef} className="relative flex-1 text-left">
+            {(() => {
+              const activeSvc =
+                QUICK_SERVICES.find((s) => s.value === quickService) ?? QUICK_SERVICES[0];
+              const ActiveIcon = activeSvc.Icon;
+              return (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Pilih layanan pesan WhatsApp"
+                    aria-expanded={serviceMenuOpen}
+                    aria-haspopup="listbox"
+                    onClick={() => setServiceMenuOpen((v) => !v)}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white outline-none transition-colors ${
+                      serviceMenuOpen ? 'border-[#d32f2f]' : 'border-zinc-700 hover:border-zinc-600'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <ActiveIcon className="h-4 w-4 shrink-0 text-[#d32f2f]" />
+                      <span className="truncate">{activeSvc.label}</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                        serviceMenuOpen ? 'rotate-180 text-white' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {serviceMenuOpen && (
+                    <ul
+                      role="listbox"
+                      aria-label="Daftar layanan GasTech"
+                      className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 py-1 shadow-2xl shadow-black/70"
+                    >
+                      {QUICK_SERVICES.map((svc) => {
+                        const ItemIcon = svc.Icon;
+                        const selected = svc.value === quickService;
+                        return (
+                          <li key={svc.value} role="option" aria-selected={selected}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickService(svc.value);
+                                setServiceMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                                selected
+                                  ? 'bg-[#d32f2f]/20 text-white'
+                                  : 'text-zinc-200 hover:bg-zinc-800/90 hover:text-white'
+                              }`}
+                            >
+                              <ItemIcon className="h-4 w-4 shrink-0 text-[#d32f2f]" />
+                              <span className="truncate">{svc.label}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              );
+            })()}
           </div>
           {adminWa ? (
             <a
