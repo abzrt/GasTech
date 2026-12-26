@@ -49,17 +49,30 @@ const SERVICE_CHOICES: ServiceChoice[] = [
   { key: '5', label: 'Carteran / Antar Jemput Sekolah', serviceType: 'CHARTER', vehicleType: 'MOTOR' },
 ];
 
-const WELCOME_MENU_TEXT =
-  `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n` +
-  `Layanan kurir & ojek online cepat dan terpercaya di Nunukan.\n\n` +
-  `Silakan pilih jenis layanan yang Kakak butuhkan dengan membalas *angka (1–5)*:\n\n` +
-  `1️⃣ *Ojek Motor* — Antar jemput penumpang cepat\n` +
-  `2️⃣ *Antar Mobil* — Antar penumpang lebih nyaman\n` +
-  `3️⃣ *Kirim Barang* — Kirim paket, makanan & dokumen\n` +
-  `4️⃣ *Jastip / Titip Beli* — Titip belanja makanan/kebutuhan\n` +
-  `5️⃣ *Carteran / Antar Jemput Sekolah* — Langganan & carteran\n\n` +
-  `💡 Balas dengan angka *1–5* (boleh sekalian tulis alamat/catatan ya Kak).\n` +
-  `Contoh: *1 jemput di Pasar Inhutani ke Pelabuhan*`;
+const DEFAULT_SESSION_TIMEOUT_MIN = 5;
+
+function buildWelcomeMenuText(timeoutMin: number): string {
+  return (
+    `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n` +
+    `Layanan kurir & ojek online cepat dan terpercaya di Nunukan.\n\n` +
+    `Silakan pilih jenis layanan yang Kakak butuhkan dengan membalas *angka (1–5)*:\n\n` +
+    `1️⃣ *Ojek Motor* — Antar jemput penumpang cepat\n` +
+    `2️⃣ *Antar Mobil* — Antar penumpang lebih nyaman\n` +
+    `3️⃣ *Kirim Barang* — Kirim paket, makanan & dokumen\n` +
+    `4️⃣ *Jastip / Titip Beli* — Titip belanja makanan/kebutuhan\n` +
+    `5️⃣ *Carteran / Antar Jemput Sekolah* — Langganan & carteran\n\n` +
+    `💡 Balas dengan angka *1–5* (boleh sekalian tulis alamat/catatan ya Kak).\n` +
+    `Contoh: *1 jemput di Pasar Inhutani ke Pelabuhan*\n\n` +
+    `⏳ _Sesi chat akan otomatis ditutup dalam ${timeoutMin} menit jika belum ada pilihan._`
+  );
+}
+
+function buildSessionClosedText(timeoutMin: number): string {
+  return (
+    `Sesi chat otomatis ditutup karena belum ada pilihan layanan dalam ${timeoutMin} menit 🙏\n\n` +
+    `Jika Kakak ingin memesan layanan *GasTech Nunukan* nanti, silakan kirim pesan lagi kapan saja ya Kak!`
+  );
+}
 
 function detectServiceChoice(text: string): ServiceChoice | null {
   const clean = text.trim();
@@ -76,13 +89,20 @@ function detectServiceChoice(text: string): ServiceChoice | null {
   return null;
 }
 
-async function sendViaFonnte(target: string, message: string): Promise<void> {
+async function sendViaFonnte(
+  target: string,
+  message: string,
+  scheduleUnixSec?: number,
+): Promise<string | null> {
   const token = (process.env.FONNTE_TOKEN ?? '').trim();
-  if (!token) return;
+  if (!token) return null;
   const form = new URLSearchParams();
   form.set('target', target);
   form.set('message', message);
   form.set('countryCode', '62');
+  if (scheduleUnixSec && scheduleUnixSec > 0) {
+    form.set('schedule', String(Math.floor(scheduleUnixSec)));
+  }
   const resp = await fetch('https://api.fonnte.com/send', {
     method: 'POST',
     headers: {
@@ -94,12 +114,36 @@ async function sendViaFonnte(target: string, message: string): Promise<void> {
     console.error('Fonnte send network error:', err);
     return null;
   });
-  if (resp) {
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || (data as Record<string, unknown>).status === false) {
-      console.error('Fonnte send failed:', resp.status, data);
-    }
+  if (!resp) return null;
+  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!resp.ok || data.status === false) {
+    console.error('Fonnte send failed:', resp.status, data);
+    return null;
   }
+  if (Array.isArray(data.id) && data.id.length > 0) {
+    return String(data.id[0]);
+  }
+  if (typeof data.id === 'string' || typeof data.id === 'number') {
+    return String(data.id);
+  }
+  return null;
+}
+
+async function cancelFonnteMessage(messageId: string): Promise<void> {
+  const token = (process.env.FONNTE_TOKEN ?? '').trim();
+  if (!token || !messageId) return;
+  const form = new URLSearchParams();
+  form.set('id', messageId);
+  await fetch('https://api.fonnte.com/delete-message', {
+    method: 'POST',
+    headers: {
+      Authorization: token,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+  }).catch((err) => {
+    console.error('Fonnte cancel scheduled error:', err);
+  });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -221,13 +265,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ replies: [{ message: existingReply }] });
     }
 
+    // Ambil pengaturan (termasuk durasi timeout sesi chat)
+    const settingsSnap = await db.collection('settings').doc('app').get();
+    const rawTimeoutMin = Number(settingsSnap.data()?.waSessionTimeoutMinutes ?? DEFAULT_SESSION_TIMEOUT_MIN);
+    const sessionTimeoutMin =
+      Number.isFinite(rawTimeoutMin) && rawTimeoutMin >= 1 && rawTimeoutMin <= 60
+        ? Math.round(rawTimeoutMin)
+        : DEFAULT_SESSION_TIMEOUT_MIN;
+
+    // Baca sesi chat terakhir pelanggan (untuk timeout & pembatalan jadwal tutup sesi)
+    const sessionRef = db.collection('waSessions').doc(customerWa);
+    const sessionSnap = await sessionRef.get();
+    const sessionData = sessionSnap.exists ? (sessionSnap.data() ?? {}) : null;
+    const prevScheduledId = String(sessionData?.scheduledCloseId ?? '').trim();
+    const prevExpiresAtMs = Number(sessionData?.expiresAtMs ?? 0);
+    const isSessionExpired =
+      sessionData?.state === 'AWAITING_SERVICE' && prevExpiresAtMs > 0 && Date.now() > prevExpiresAtMs;
+
     // Deteksi apakah pelanggan sudah memilih salah satu dari 5 jenis layanan
     const selectedService = detectServiceChoice(message);
-    if (!selectedService) {
-      // Salam perkenalan + 5 opsi pilihan orderan (belum membuat order)
-      if (isFonntePayload) await sendViaFonnte(customerWa, WELCOME_MENU_TEXT);
-      return res.status(200).json({ replies: [{ message: WELCOME_MENU_TEXT }] });
+    const isNumericOnlyChoice = /^[1-5](?:[\.\-\)\:,])?$/.test(message.trim());
+
+    // Jika belum memilih layanan, ATAU membalas angka pendek setelah sesi sebelumnya kedaluwarsa -> buka sesi baru + jadwalkan auto-close
+    if (!selectedService || (isNumericOnlyChoice && isSessionExpired)) {
+      if (isFonntePayload && prevScheduledId && !isSessionExpired) {
+        await cancelFonnteMessage(prevScheduledId);
+      }
+
+      const menuText = isSessionExpired && isNumericOnlyChoice
+        ? `⏳ Sesi sebelumnya sudah berakhir ya Kak. Silakan pilih ulang layanan di bawah ini:\n\n` +
+          buildWelcomeMenuText(sessionTimeoutMin)
+        : buildWelcomeMenuText(sessionTimeoutMin);
+
+      let scheduledCloseId: string | null = null;
+      if (isFonntePayload) {
+        await sendViaFonnte(customerWa, menuText);
+        const closeUnixSec = Math.floor(Date.now() / 1000) + sessionTimeoutMin * 60;
+        scheduledCloseId = await sendViaFonnte(
+          customerWa,
+          buildSessionClosedText(sessionTimeoutMin),
+          closeUnixSec,
+        );
+      }
+
+      await sessionRef
+        .set(
+          {
+            customerWa,
+            state: 'AWAITING_SERVICE',
+            scheduledCloseId: scheduledCloseId ?? null,
+            expiresAtMs: Date.now() + sessionTimeoutMin * 60 * 1000,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        .catch(() => {});
+
+      return res.status(200).json({ replies: [{ message: menuText }] });
     }
+
+    // Pelanggan memilih layanan tepat waktu -> batalkan jadwal pesan penutupan sesi di Fonnte
+    if (isFonntePayload && prevScheduledId) {
+      await cancelFonnteMessage(prevScheduledId);
+    }
+    await sessionRef
+      .set(
+        {
+          customerWa,
+          state: 'ORDERED',
+          scheduledCloseId: null,
+          expiresAtMs: 0,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      )
+      .catch(() => {});
 
     // Cek jumlah kurir aktif yang sedang ONLINE
     const onlineCouriersSnap = await db
@@ -238,7 +350,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const onlineCount = onlineCouriersSnap.size;
 
     // Ambil pengaturan tarif & wilayah default
-    const settingsSnap = await db.collection('settings').doc('app').get();
     const fare = Number(settingsSnap.data()?.tariffMotorCity ?? 10000);
     const commPct = Number(settingsSnap.data()?.commissionPercent ?? 10);
     const commission = Math.round((fare * commPct) / 100);
