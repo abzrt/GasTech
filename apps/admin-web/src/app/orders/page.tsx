@@ -905,6 +905,11 @@ export default function OrdersPage() {
                     Jemput: <strong>{o.pickupAddress}</strong> → Tujuan:{' '}
                     <strong>{o.dropoffAddress}</strong>
                   </div>
+                  {o.note && (
+                    <div className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                      <strong>Penjelasan Pesanan:</strong> {o.note}
+                    </div>
+                  )}
                   {o.items && o.items.length > 0 && (
                     <div className="mt-1 text-xs text-zinc-500">
                       Belanja: {o.items.map((i) => `${i.name} x${i.qty}`).join(', ')} (
@@ -937,6 +942,63 @@ export default function OrdersPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Panel Mencari Kurir Ready + Share WA Customer ke Kurir */}
+              {o.status === 'SEARCHING' && (() => {
+                const readyCouriers = couriers.filter(
+                  (c) => c.status === 'ACTIVE' && c.isOnline && c.vehicleType === o.vehicleType,
+                );
+                const customerWaLink = `https://wa.me/${normalizePhone(o.customerWa)}`;
+                const dispatchMsg = [
+                  `*ORDERAN MASUK GASTECH (${o.code})* 🛵`,
+                  ``,
+                  `• Layanan: *${SERVICE_LABEL[o.serviceType]}* (${o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'})`,
+                  `• Pelanggan: *${o.customerName}*`,
+                  `• No. WA Customer: ${o.customerWa}`,
+                  ...(o.note ? [`• Detail Pesanan: ${o.note}`] : []),
+                  ``,
+                  `Silakan langsung chat customer lewat link WA ini untuk konfirmasi jemput & tujuan:`,
+                  customerWaLink,
+                ].join('\n');
+
+                return (
+                  <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-emerald-900">
+                        🟢 Mencari Kurir Ready ({readyCouriers.length} kurir {o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'} online)
+                      </div>
+                      <a
+                        href={customerWaLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                      >
+                        <MessageCircle className="h-3 w-3" /> Chat WA Customer
+                      </a>
+                    </div>
+                    {readyCouriers.length === 0 ? (
+                      <p className="mt-1.5 text-[11px] text-emerald-800">
+                        Belum ada kurir {o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'} yang online saat ini. Order otomatis muncul di APK begitu ada kurir online.
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {readyCouriers.map((c) => (
+                          <a
+                            key={c.id}
+                            href={buildWaLink(c.phone, dispatchMsg)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                            Share ke {c.name}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Aksi cepat: Dispatch, Template WA, Pembayaran */}
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3">

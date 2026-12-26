@@ -34,6 +34,48 @@ const STATUS_ID: Record<string, string> = {
   CANCELLED: 'Pesanan Dibatalkan',
 };
 
+interface ServiceChoice {
+  key: string;
+  label: string;
+  serviceType: 'RIDE' | 'SEND' | 'SHOP' | 'CHARTER';
+  vehicleType: 'MOTOR' | 'CAR';
+}
+
+const SERVICE_CHOICES: ServiceChoice[] = [
+  { key: '1', label: 'Ojek Motor', serviceType: 'RIDE', vehicleType: 'MOTOR' },
+  { key: '2', label: 'Antar Mobil', serviceType: 'RIDE', vehicleType: 'CAR' },
+  { key: '3', label: 'Kirim Barang', serviceType: 'SEND', vehicleType: 'MOTOR' },
+  { key: '4', label: 'Jastip / Titip Beli', serviceType: 'SHOP', vehicleType: 'MOTOR' },
+  { key: '5', label: 'Carteran / Antar Jemput Sekolah', serviceType: 'CHARTER', vehicleType: 'MOTOR' },
+];
+
+const WELCOME_MENU_TEXT =
+  `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n` +
+  `Layanan kurir & ojek online cepat dan terpercaya di Nunukan.\n\n` +
+  `Silakan pilih jenis layanan yang Kakak butuhkan dengan membalas *angka (1–5)*:\n\n` +
+  `1️⃣ *Ojek Motor* — Antar jemput penumpang cepat\n` +
+  `2️⃣ *Antar Mobil* — Antar penumpang lebih nyaman\n` +
+  `3️⃣ *Kirim Barang* — Kirim paket, makanan & dokumen\n` +
+  `4️⃣ *Jastip / Titip Beli* — Titip belanja makanan/kebutuhan\n` +
+  `5️⃣ *Carteran / Antar Jemput Sekolah* — Langganan & carteran\n\n` +
+  `💡 Balas dengan angka *1–5* (boleh sekalian tulis alamat/catatan ya Kak).\n` +
+  `Contoh: *1 jemput di Pasar Inhutani ke Pelabuhan*`;
+
+function detectServiceChoice(text: string): ServiceChoice | null {
+  const clean = text.trim();
+  const numMatch = clean.match(/^([1-5])(?:\s|[\.\-\)\:,]|$)/);
+  if (numMatch) {
+    return SERVICE_CHOICES[Number(numMatch[1]) - 1] ?? null;
+  }
+  const lower = clean.toLowerCase();
+  if (/\b(antar\s*mobil|mobil|car)\b/.test(lower)) return SERVICE_CHOICES[1];
+  if (/\b(kirim\s*barang|kirim\s*paket|paket|dokumen)\b/.test(lower)) return SERVICE_CHOICES[2];
+  if (/\b(jastip|titip\s*beli|belanja)\b/.test(lower)) return SERVICE_CHOICES[3];
+  if (/\b(carter|carteran|sekolah|antar\s*jemput\s*sekolah)\b/.test(lower)) return SERVICE_CHOICES[4];
+  if (/\b(ojek|ojek\s*motor|antar\s*penumpang)\b/.test(lower)) return SERVICE_CHOICES[0];
+  return null;
+}
+
 async function sendViaFonnte(target: string, message: string): Promise<void> {
   const token = (process.env.FONNTE_TOKEN ?? '').trim();
   if (!token) return;
@@ -149,6 +191,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ replies: [{ message: replyText }] });
     }
 
+    // Deteksi apakah pelanggan sudah memilih salah satu dari 5 jenis layanan
+    const selectedService = detectServiceChoice(message);
+    if (!selectedService) {
+      // Salam perkenalan + 5 opsi pilihan orderan (belum membuat order)
+      if (isFonntePayload) await sendViaFonnte(customerWa, WELCOME_MENU_TEXT);
+      return res.status(200).json({ replies: [{ message: WELCOME_MENU_TEXT }] });
+    }
+
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
     // Filter status di memori agar tidak membutuhkan composite index Firestore
     const ACTIVE_STATUSES = new Set([
@@ -164,13 +214,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .where('customerWa', '==', customerWa)
       .limit(20)
       .get();
-    const hasActiveOrder = customerOrdersSnap.docs.some((d) =>
+    const activeDoc = customerOrdersSnap.docs.find((d) =>
       ACTIVE_STATUSES.has(String(d.data()?.status ?? '')),
     );
 
-    if (hasActiveOrder) {
-      // Sudah ada order aktif — jangan buat order baru dan jangan balas berulang
-      return res.status(200).json({ replies: [] });
+    if (activeDoc) {
+      const existingCode = String(activeDoc.data()?.code ?? '');
+      const existingReply =
+        `Halo Kak! Pesanan Kakak sebelumnya (*${existingCode}*) masih dalam proses ya 🙏\n` +
+        `Silakan menunggu, kurir kami sedang menanganinya.\n\n` +
+        `📍 Lacak pesanan: https://gastech.my.id/track?code=${existingCode}`;
+      if (isFonntePayload) await sendViaFonnte(customerWa, existingReply);
+      return res.status(200).json({ replies: [{ message: existingReply }] });
     }
 
     // Cek jumlah kurir aktif yang sedang ONLINE
@@ -198,6 +253,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const code = generateOrderCode();
     const customerName = senderName.replace(/^\+/, '') || customerWa;
+    const orderNote = `Pesanan WA: ${selectedService.label} — "${message.slice(0, 420)}"`;
 
     // Simpan / update data pelanggan
     await db
@@ -212,16 +268,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         { merge: true },
       );
 
-    // Buat order masuk (SEARCHING) -> langsung muncul realtime di APK semua kurir ONLINE
+    // Buat order masuk (SEARCHING) -> langsung muncul realtime di Web Admin & APK Kurir ONLINE
     await db.collection('orders').add({
       code,
-      serviceType: 'RIDE',
-      vehicleType: 'MOTOR',
+      serviceType: selectedService.serviceType,
+      vehicleType: selectedService.vehicleType,
       status: 'SEARCHING',
-      pickupAddress: 'Sesuai chat WA pelanggan',
+      pickupAddress: 'Konfirmasi via WA pelanggan',
       pickupLat: 4.135,
       pickupLng: 117.665,
-      dropoffAddress: 'Sesuai chat WA pelanggan',
+      dropoffAddress: 'Konfirmasi via WA pelanggan',
       dropoffLat: 4.142,
       dropoffLng: 117.672,
       distanceKm: 0,
@@ -230,7 +286,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       shoppingTotal: 0,
       commission,
       courierNet: fare - commission,
-      note: message.slice(0, 500),
+      note: orderNote,
       customerWa,
       customerName,
       courierId: null,
@@ -264,7 +320,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         {
           code,
           status: 'SEARCHING',
-          serviceType: 'RIDE',
+          serviceType: selectedService.serviceType,
           areaName,
           courierName: null,
           updatedAt: FieldValue.serverTimestamp(),
@@ -275,8 +331,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const replyText =
       onlineCount > 0
-        ? `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini ada *${onlineCount} kurir ready* yang sedang online — sistem kami sudah meneruskan pesanan Kakak ke kurir agar segera menghubungi.\n\nLacak posisi kurir realtime di:\nhttps://gastech.my.id/track?code=${code}\n\nMohon ditunggu sebentar ya Kak! 🙏`
-        : `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini semua kurir sedang sibuk/offline — begitu ada kurir yang ready, kurir atau admin kami akan segera menghubungi Kakak ya!\n\nPantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
+        ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready (*${onlineCount} kurir online*). Kurir kami akan segera menghubungi Kakak lewat WhatsApp ini untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
+        : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp ini. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
 
     if (isFonntePayload) {
       await sendViaFonnte(customerWa, replyText);
