@@ -63,12 +63,14 @@ async function sendFonnteMessage(params: {
   target: string;
   message: string;
   delay?: string;
+  url?: string;
 }) {
   const form = new URLSearchParams();
   form.set('target', params.target);
   form.set('message', params.message);
   form.set('countryCode', '62');
   if (params.delay) form.set('delay', params.delay);
+  if (params.url) form.set('url', params.url);
 
   const resp = await fetch('https://api.fonnte.com/send', {
     method: 'POST',
@@ -80,6 +82,18 @@ async function sendFonnteMessage(params: {
   });
   const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
   return { ok: resp.ok && data.status !== false, data };
+}
+
+const SERVICE_LABEL: Record<string, string> = {
+  RIDE: 'Ojek / Antar Penumpang',
+  SEND: 'Kirim Barang',
+  SHOP: 'Jastip / Titip Beli',
+  CHARTER: 'Carteran / Antar Jemput Sekolah',
+};
+
+function formatRupiah(amount: number): string {
+  const n = Math.round(Number.isFinite(amount) ? amount : 0);
+  return 'Rp' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -145,10 +159,137 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const body = (req.body ?? {}) as {
+    action?: string;
+    orderId?: string;
     to?: string;
     message?: string;
     delay?: string;
+    imageUrl?: string;
   };
+
+  // Mode khusus: Kurir menekan "Sampai di Tujuan" -> kirim rincian nota + barcode QRIS kurir otomatis
+  if (body.action === 'order-arrived' && body.orderId) {
+    try {
+      const { db } = initFirebase();
+      const orderSnap = await db.collection('orders').doc(String(body.orderId)).get();
+      if (!orderSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+      }
+      const o = orderSnap.data() ?? {};
+      const customerWa = normalizeWa(String(o.customerWa ?? ''));
+      if (customerWa.length < 9) {
+        return res.status(400).json({ ok: false, error: 'Nomor WA pelanggan tidak valid.' });
+      }
+
+      const courierUid = String(o.courierId ?? caller.uid ?? '').trim();
+      let hasCourierQris = false;
+      let courierName = String(o.courierName ?? 'Kurir GasTech');
+      if (courierUid) {
+        const cSnap = await db.collection('couriers').doc(courierUid).get();
+        if (cSnap.exists) {
+          hasCourierQris = Boolean(String(cSnap.data()?.qrisImageUrl ?? '').trim());
+          if (!o.courierName && cSnap.data()?.name) {
+            courierName = String(cSnap.data()?.name);
+          }
+        }
+      }
+
+      const host = req.headers.host || 'gastech-wa-webhook.vercel.app';
+      const proto = host.includes('localhost') ? 'http' : 'https';
+      const qrisPublicUrl = hasCourierQris
+        ? `${proto}://${host}/api/qris?uid=${encodeURIComponent(courierUid)}`
+        : 'https://gastech.my.id/qris-admin.jpg';
+
+      const code = String(o.code ?? '-');
+      const svcLabel = SERVICE_LABEL[String(o.serviceType ?? 'RIDE')] ?? 'Kurir GasTech';
+      const vehicleLabel = o.vehicleType === 'CAR' ? 'Mobil' : 'Motor';
+      const fare = Number(o.fare ?? 0);
+      const shoppingTotal = Number(o.shoppingTotal ?? 0);
+      const payment = (o.payment ?? {}) as Record<string, unknown>;
+      const total = Number(payment.amount ?? fare + shoppingTotal);
+      const isPaid = payment.status === 'PAID';
+      const items = Array.isArray(o.items) ? (o.items as Array<Record<string, unknown>>) : [];
+
+      const lines = [
+        `✅ *KURIR SUDAH SAMPAI DI TUJUAN!*`,
+        `Terima kasih telah menggunakan *GasTech Nunukan* 🛵`,
+        ``,
+        `🧾 *RINCIAN NOTA GASTECH*`,
+        `• Kode Order: *${code}*`,
+        `• Layanan: ${svcLabel} (${vehicleLabel})`,
+        `• Pelanggan: ${String(o.customerName ?? '-')}`,
+        `• Kurir: ${courierName}`,
+        `• Jemput: ${String(o.pickupAddress ?? '-')}`,
+        `• Tujuan: ${String(o.dropoffAddress ?? '-')}`,
+        `• Ongkos Kirim: ${formatRupiah(fare)}`,
+      ];
+
+      if (shoppingTotal > 0) {
+        lines.push(`• Belanja Jastip: ${formatRupiah(shoppingTotal)}`);
+        for (const it of items) {
+          const nm = String(it.name ?? '').trim();
+          if (nm) lines.push(`  - ${nm} x${Number(it.qty ?? 1)}`);
+        }
+      }
+
+      lines.push(`• *TOTAL BAYAR: ${formatRupiah(total)}*`);
+      lines.push(
+        `• Status Pembayaran: ${isPaid ? `LUNAS (${String(payment.method ?? 'QRIS')})` : 'Belum Lunas'}`,
+      );
+
+      if (!isPaid) {
+        lines.push(
+          ``,
+          `💳 *Pembayaran QRIS / Tunai:*`,
+          hasCourierQris
+            ? `Silakan scan barcode QRIS *${courierName}* di atas, atau bayar tunai langsung ke kurir.`
+            : `Silakan scan barcode QRIS *GasTech* di atas, atau bayar tunai langsung ke kurir.`,
+          `🔗 Link Barcode QRIS: ${qrisPublicUrl}`,
+        );
+      }
+
+      const receiptText = lines.join('\n');
+
+      // Coba kirim beserta gambar barcode QRIS dulu (didukung paket Fonnte All Feature)
+      let result = await sendFonnteMessage({
+        token: fonnteToken,
+        target: customerWa,
+        message: receiptText,
+        url: isPaid ? undefined : qrisPublicUrl,
+      });
+
+      // Fallback otomatis: jika paket Fonnte Free / Text-Only menolak lampiran gambar, kirim teks + link QRIS
+      let sentWithImage = !isPaid && result.ok;
+      if (!result.ok && !isPaid) {
+        result = await sendFonnteMessage({
+          token: fonnteToken,
+          target: customerWa,
+          message: receiptText,
+        });
+        sentWithImage = false;
+      }
+
+      if (!result.ok) {
+        return res.status(502).json({
+          ok: false,
+          error: String(result.data.reason ?? result.data.detail ?? 'Fonnte gagal mengirim nota'),
+          data: result.data,
+        });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        sentWithImage,
+        qrisUrl: qrisPublicUrl,
+        data: result.data,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengirim nota otomatis',
+      });
+    }
+  }
 
   const target = normalizeWa(String(body.to ?? ''));
   const message = String(body.message ?? '').trim();
@@ -167,6 +308,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       target,
       message,
       delay: body.delay ?? (caller.role === 'ADMIN' ? '2' : undefined),
+      url: body.imageUrl,
     });
 
     if (!result.ok) {

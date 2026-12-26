@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -2390,6 +2391,48 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
     }
   }
 
+  Future<void> _sendAutoArrivedReceiptWa() async {
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null || token.isEmpty) return;
+
+      var baseUrl = 'https://gastech-wa-webhook.vercel.app';
+      try {
+        final sSnap = await FirebaseFirestore.instance.collection('settings').doc('app').get();
+        final cfgUrl = (sSnap.data()?['waGatewayUrl'] ?? '').toString().trim();
+        if (cfgUrl.startsWith('http://') || cfgUrl.startsWith('https://')) {
+          baseUrl = cfgUrl;
+        }
+      } catch (_) {}
+      baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), '');
+
+      final resp = await http
+          .post(
+            Uri.parse('$baseUrl/api/wa-send'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'action': 'order-arrived',
+              'orderId': widget.orderId,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (mounted && resp.statusCode >= 200 && resp.statusCode < 300) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nota & barcode QRIS otomatis dikirim ke WA pelanggan!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (_) {
+      // Jangan menghambat alur status kurir jika WA Gateway sedang sibuk
+    }
+  }
+
   Future<void> _advanceStatus(String nextStatus) async {
     setState(() => _busy = true);
     try {
@@ -2404,6 +2447,9 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
         areaName: (widget.order['areaName'] ?? 'Pulau Nunukan').toString(),
         courierName: widget.courierName,
       );
+      if (nextStatus == 'ARRIVED') {
+        await _sendAutoArrivedReceiptWa();
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
