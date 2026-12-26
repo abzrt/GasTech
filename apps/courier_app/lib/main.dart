@@ -225,12 +225,14 @@ class _AppGate extends StatefulWidget {
 }
 
 class _AppGateState extends State<_AppGate> {
+  late final Stream<User?> _authStream;
   bool _splashDone = false;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 1600), () {
+    _authStream = FirebaseAuth.instance.authStateChanges();
+    Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _splashDone = true);
     });
   }
@@ -238,10 +240,10 @@ class _AppGateState extends State<_AppGate> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: _authStream,
       builder: (context, snap) {
         final Widget child;
-        if (!_splashDone || snap.connectionState == ConnectionState.waiting) {
+        if (!_splashDone || (snap.connectionState == ConnectionState.waiting && !snap.hasData)) {
           child = const SplashScreen(key: ValueKey('splash'));
         } else if (snap.data != null) {
           child = HomeScreen(key: ValueKey('home_${snap.data!.uid}'), uid: snap.data!.uid);
@@ -369,6 +371,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final DocumentReference<Map<String, dynamic>> _docRef;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _courierStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _broadcastsStream;
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _chatStream;
   int _tabIndex = 0;
   StreamSubscription<Position>? _gpsSub;
   final Set<String> _alertedOrderIds = {};
@@ -380,6 +386,17 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _docRef = FirebaseFirestore.instance.collection('couriers').doc(widget.uid);
+    _courierStream = _docRef.snapshots();
+    _broadcastsStream = FirebaseFirestore.instance
+        .collection('broadcasts')
+        .where('audience', isEqualTo: 'COURIER')
+        .where('active', isEqualTo: true)
+        .snapshots();
+    _chatStream = FirebaseFirestore.instance
+        .collection('courierChats')
+        .doc(widget.uid)
+        .snapshots();
     _loadReadBroadcasts();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestAllEssentialPermissions();
@@ -630,22 +647,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final docRef = FirebaseFirestore.instance.collection('couriers').doc(widget.uid);
+    final docRef = _docRef;
     final isDark = themeModeNotifier.value == ThemeMode.dark;
-    final broadcastsStream = FirebaseFirestore.instance
-        .collection('broadcasts')
-        .where('audience', isEqualTo: 'COURIER')
-        .where('active', isEqualTo: true)
-        .snapshots();
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: docRef.snapshots(),
+      stream: _courierStream,
       builder: (context, snap) {
         final data = snap.data?.data();
         final areaId = data?['areaId']?.toString();
 
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: broadcastsStream,
+          stream: _broadcastsStream,
           builder: (context, bSnap) {
             final broadcastItems = CourierBroadcastItem.filterForCourier(
               bSnap.data?.docs ?? [],
@@ -680,7 +692,7 @@ class _HomeScreenState extends State<HomeScreen> {
             }
 
             Widget bodyWidget;
-            if (snap.connectionState == ConnectionState.waiting) {
+            if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
               bodyWidget = const Center(child: CircularProgressIndicator());
             } else if (data == null) {
               bodyWidget = const Center(
@@ -733,10 +745,7 @@ class _HomeScreenState extends State<HomeScreen> {
             }
 
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('courierChats')
-                  .doc(widget.uid)
-                  .snapshots(),
+              stream: _chatStream,
               builder: (context, chatSnap) {
                 final chatData = chatSnap.data?.data();
                 final chatUnread = ((chatData?['unreadByCourier'] ?? 0) as num).toInt();
