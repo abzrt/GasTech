@@ -1140,6 +1140,25 @@ class _OrdersTab extends StatelessWidget {
     }
     final courierName = (profile['name'] ?? 'Kurir').toString();
     try {
+      // Validasi 1 kurir = 1 order aktif: tolak klaim jika kurir masih punya order belum selesai
+      final myActiveSnap = await FirebaseFirestore.instance
+          .collection('orders')
+          .where('courierId', isEqualTo: uid)
+          .limit(10)
+          .get();
+      final stillBusy = myActiveSnap.docs.any((d) {
+        final st = d.data()['status'];
+        return st != 'COMPLETED' && st != 'CANCELLED';
+      });
+      if (stillBusy) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Selesaikan order aktif Anda terlebih dahulu sebelum mengambil order baru.'),
+          ),
+        );
+        return;
+      }
+
       await FirebaseFirestore.instance.runTransaction((tx) async {
         final ref = FirebaseFirestore.instance.collection('orders').doc(orderId);
         final snap = await tx.get(ref);
@@ -1394,94 +1413,7 @@ class _OrdersTab extends StatelessWidget {
           ),
         ),
 
-        if (isOnline && active && !isBalanceBlocked) ...[
-          const SizedBox(height: 16),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: incomingOrdersStream,
-            builder: (context, snap) {
-              final incoming = snap.data?.docs ?? [];
-              if (incoming.isEmpty) return const SizedBox.shrink();
-              onIncomingIds(incoming.map((d) => d.id).toList());
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.notifications_active, color: GasTechColors.red, size: 20),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Orderan Masuk (${incoming.length})',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: GasTechColors.red,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ...incoming.map((doc) {
-                    final o = doc.data();
-                    return Card(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: const BorderSide(color: GasTechColors.red, width: 1.8),
-                      ),
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? o['serviceType']}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  'Rp${o['fare'] ?? 0}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: GasTechColors.red,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
-                            if ((o['note'] ?? '').toString().isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Pesan WA: ${o['note']}',
-                                style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic),
-                              ),
-                            ],
-                            const SizedBox(height: 6),
-                            Text('Jemput: ${o['pickupAddress'] ?? '-'}',
-                                style: const TextStyle(fontSize: 12)),
-                            Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
-                                style: const TextStyle(fontSize: 12)),
-                            const SizedBox(height: 10),
-                            ElevatedButton(
-                              onPressed: () => _claimOrder(context, doc.id, o),
-                              child: const Text('TERIMA ORDER & HUBUNGI WA'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              );
-            },
-          ),
-        ],
-
         const SizedBox(height: 16),
-        const Text('Order Aktif Saya', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: myOrdersStream,
           builder: (context, orderSnap) {
@@ -1509,10 +1441,128 @@ class _OrdersTab extends StatelessWidget {
               final st = d.data()['status'];
               return st != 'COMPLETED' && st != 'CANCELLED';
             }).toList();
+            final hasActiveOrder = activeDocs.isNotEmpty;
+            final myVehicleType = (profile['vehicleType'] ?? 'MOTOR').toString();
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (isOnline && active && !isBalanceBlocked && !hasActiveOrder) ...[
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: incomingOrdersStream,
+                    builder: (context, snap) {
+                      final allIncoming = snap.data?.docs ?? [];
+                      final incoming = allIncoming.where((d) {
+                        final veh = (d.data()['vehicleType'] ?? 'MOTOR').toString();
+                        return veh == myVehicleType;
+                      }).toList();
+                      if (incoming.isEmpty) return const SizedBox.shrink();
+                      onIncomingIds(incoming.map((d) => d.id).toList());
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.notifications_active,
+                                  color: GasTechColors.red, size: 20),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Orderan Masuk (${incoming.length})',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: GasTechColors.red,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ...incoming.map((doc) {
+                            final o = doc.data();
+                            return Card(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: const BorderSide(color: GasTechColors.red, width: 1.8),
+                              ),
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? o['serviceType']}',
+                                          style: const TextStyle(fontWeight: FontWeight.bold),
+                                        ),
+                                        Text(
+                                          'Rp${o['fare'] ?? 0}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: GasTechColors.red,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                        'Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
+                                    if ((o['note'] ?? '').toString().isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Pesan WA: ${o['note']}',
+                                        style: const TextStyle(
+                                            fontSize: 13, fontStyle: FontStyle.italic),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 6),
+                                    Text('Jemput: ${o['pickupAddress'] ?? '-'}',
+                                        style: const TextStyle(fontSize: 12)),
+                                    Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
+                                        style: const TextStyle(fontSize: 12)),
+                                    const SizedBox(height: 10),
+                                    ElevatedButton(
+                                      onPressed: () => _claimOrder(context, doc.id, o),
+                                      child: const Text('TERIMA ORDER & HUBUNGI WA'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                          const SizedBox(height: 12),
+                        ],
+                      );
+                    },
+                  ),
+                ] else if (hasActiveOrder) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.amber.shade700.withValues(alpha: 0.45)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.delivery_dining, size: 18, color: Colors.amber),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Sedang mengantar order — selesaikan dulu untuk menerima orderan baru.',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const Text('Order Aktif Saya',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
                 Card(
                   color: GasTechColors.red,
                   margin: const EdgeInsets.only(bottom: 12),

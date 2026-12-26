@@ -180,15 +180,27 @@ export default function OrdersPage() {
     };
   }, [pickupCoord, dropoffCoord, areas, vehicleType, customFare, settings, serviceType, items]);
 
+  // Daftar ID kurir yang sedang mengantar order aktif (tidak idle)
+  const busyCourierIds = useMemo(() => {
+    const busy = new Set<string>();
+    for (const o of orders) {
+      if (o.courierId && o.status !== 'COMPLETED' && o.status !== 'CANCELLED') {
+        busy.add(o.courierId);
+      }
+    }
+    return busy;
+  }, [orders]);
+
   const availableCouriers = useMemo(
     () =>
       couriers.filter(
         (c) =>
           c.status === 'ACTIVE' &&
           c.vehicleType === vehicleType &&
-          c.balance >= settings.courierMinBalance,
+          c.balance >= settings.courierMinBalance &&
+          !busyCourierIds.has(c.id),
       ),
-    [couriers, vehicleType, settings.courierMinBalance],
+    [couriers, vehicleType, settings.courierMinBalance, busyCourierIds],
   );
 
   async function onCreateOrder(e: FormEvent) {
@@ -430,6 +442,10 @@ export default function OrdersPage() {
   }
 
   async function assignCourier(order: OrderDoc, newCourierId: string) {
+    if (newCourierId && busyCourierIds.has(newCourierId) && order.courierId !== newCourierId) {
+      setActionMsg('Kurir tersebut sedang mengantar order lain. Pilih kurir yang Ready (Idle).');
+      return;
+    }
     const c = couriers.find((x) => x.id === newCourierId);
     const nextStatus: OrderStatus =
       order.status === 'WAITING_PAYMENT'
@@ -943,11 +959,13 @@ export default function OrdersPage() {
                 </div>
               </div>
 
-              {/* Panel Mencari Kurir Ready + Share WA Customer ke Kurir */}
+              {/* Panel Mencari Kurir Ready (Idle) + Share WA Customer ke Kurir */}
               {o.status === 'SEARCHING' && (() => {
-                const readyCouriers = couriers.filter(
+                const onlineMatching = couriers.filter(
                   (c) => c.status === 'ACTIVE' && c.isOnline && c.vehicleType === o.vehicleType,
                 );
+                const readyCouriers = onlineMatching.filter((c) => !busyCourierIds.has(c.id));
+                const busyCount = onlineMatching.length - readyCouriers.length;
                 const customerWaLink = `https://wa.me/${normalizePhone(o.customerWa)}`;
                 const dispatchMsg = [
                   `*ORDERAN MASUK GASTECH (${o.code})* 🛵`,
@@ -965,7 +983,8 @@ export default function OrdersPage() {
                   <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-xs font-semibold text-emerald-900">
-                        🟢 Mencari Kurir Ready ({readyCouriers.length} kurir {o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'} online)
+                        🟢 Kurir Idle / Ready ({readyCouriers.length} {o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'} siap
+                        {busyCount > 0 ? ` • ${busyCount} sedang antar` : ''})
                       </div>
                       <a
                         href={customerWaLink}
@@ -1011,12 +1030,15 @@ export default function OrdersPage() {
                     <option value="">-- Assign Kurir --</option>
                     {couriers
                       .filter((c) => c.status === 'ACTIVE' && c.vehicleType === o.vehicleType)
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.isOnline ? '🟢 ' : '⚪ '}
-                          {c.name} ({c.plate || '-'})
-                        </option>
-                      ))}
+                      .map((c) => {
+                        const isBusy = busyCourierIds.has(c.id) && o.courierId !== c.id;
+                        return (
+                          <option key={c.id} value={c.id} disabled={isBusy}>
+                            {isBusy ? '🟠 Sibuk • ' : c.isOnline ? '🟢 Ready • ' : '⚪ '}
+                            {c.name} ({c.plate || '-'})
+                          </option>
+                        );
+                      })}
                   </select>
                 )}
 

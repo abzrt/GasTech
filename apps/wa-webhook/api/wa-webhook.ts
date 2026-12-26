@@ -337,13 +337,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       )
       .catch(() => {});
 
-    // Cek jumlah kurir aktif yang sedang ONLINE
-    const onlineCouriersSnap = await db
-      .collection('couriers')
-      .where('status', '==', 'ACTIVE')
-      .where('isOnline', '==', true)
-      .get();
-    const onlineCount = onlineCouriersSnap.size;
+    // Cek jumlah kurir aktif yang benar-benar IDLE (ONLINE, kendaraan sesuai & tidak sedang antar order lain)
+    const [onlineCouriersSnap, busyOrdersSnap] = await Promise.all([
+      db
+        .collection('couriers')
+        .where('status', '==', 'ACTIVE')
+        .where('isOnline', '==', true)
+        .get(),
+      db
+        .collection('orders')
+        .where('status', 'in', ['ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED'])
+        .get(),
+    ]);
+    const busyCourierIds = new Set(
+      busyOrdersSnap.docs
+        .map((d) => String(d.data()?.courierId ?? '').trim())
+        .filter((id) => id.length > 0),
+    );
+    const onlineCount = onlineCouriersSnap.docs.filter((d) => {
+      const veh = String(d.data()?.vehicleType ?? 'MOTOR');
+      return veh === selectedService.vehicleType && !busyCourierIds.has(d.id);
+    }).length;
 
     // Ambil pengaturan tarif & wilayah default
     const fare = Number(settingsSnap.data()?.tariffMotorCity ?? 10000);
