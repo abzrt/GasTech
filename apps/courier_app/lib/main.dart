@@ -1449,6 +1449,55 @@ class _OrderListTabState extends State<_OrderListTab> {
   }
 }
 
+const _ewalletOptions = <String>[
+  'DANA',
+  'OVO',
+  'GoPay',
+  'ShopeePay',
+  'LinkAja',
+  'i.Saku',
+  'Sakuku',
+  'AstraPay',
+  'Jenius Pay',
+];
+
+const _bankOptions = <String>[
+  'BRI',
+  'BCA',
+  'BNI',
+  'Mandiri',
+  'BSI (Bank Syariah Indonesia)',
+  'Bank Kaltimtara',
+  'BTN',
+  'CIMB Niaga',
+  'Bank Danamon',
+  'Bank Permata',
+  'OCBC NISP',
+  'Panin Bank',
+  'Maybank Indonesia',
+  'Bank Mega',
+  'Bank Sinarmas',
+  'BTPN / Jenius',
+  'Bank Jago',
+  'SeaBank',
+  'Bank Neo Commerce (BNC)',
+  'Allo Bank',
+  'Blu by BCA Digital',
+  'Bank Muamalat',
+  'KB Bukopin',
+  'Bank BJB',
+  'Bank DKI',
+  'Bank Jateng',
+  'Bank Jatim',
+  'Bank Kalbar',
+  'Bank Kalsel',
+  'Bank Kalteng',
+  'Bank Sulselbar',
+  'Bank SulutGo',
+  'Bank Papua',
+  'Bank Lainnya',
+];
+
 class _WalletTab extends StatefulWidget {
   const _WalletTab({required this.uid, required this.profile});
   final String uid;
@@ -1460,13 +1509,59 @@ class _WalletTab extends StatefulWidget {
 
 class _WalletTabState extends State<_WalletTab> {
   final _amountCtrl = TextEditingController();
-  final _destCtrl = TextEditingController();
+  final _accountNumCtrl = TextEditingController();
+  final _holderNameCtrl = TextEditingController();
+  String _destType = 'EWALLET';
+  String _selectedProvider = _ewalletOptions.first;
   bool _busy = false;
   String? _msg;
 
+  @override
+  void initState() {
+    super.initState();
+    _holderNameCtrl.text = (widget.profile['name'] ?? '').toString();
+    _loadSavedDestination();
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _accountNumCtrl.dispose();
+    _holderNameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSavedDestination() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedType = prefs.getString('wd_dest_type');
+    final savedProvider = prefs.getString('wd_provider');
+    final savedNum = prefs.getString('wd_account_num');
+    final savedHolder = prefs.getString('wd_holder_name');
+    if (!mounted) return;
+    setState(() {
+      if (savedType == 'BANK' || savedType == 'EWALLET') {
+        _destType = savedType!;
+      }
+      final list = _destType == 'BANK' ? _bankOptions : _ewalletOptions;
+      if (savedProvider != null && list.contains(savedProvider)) {
+        _selectedProvider = savedProvider;
+      } else {
+        _selectedProvider = list.first;
+      }
+      if (savedNum != null && savedNum.isNotEmpty) {
+        _accountNumCtrl.text = savedNum;
+      }
+      if (savedHolder != null && savedHolder.isNotEmpty) {
+        _holderNameCtrl.text = savedHolder;
+      }
+    });
+  }
+
   Future<void> _requestWithdrawal(int balance) async {
-    final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
-    final dest = _destCtrl.text.trim();
+    final amount = int.tryParse(_amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    final accNum = _accountNumCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final holder = _holderNameCtrl.text.trim();
+
     if (amount < 10000) {
       setState(() => _msg = 'Minimal tarik saldo Rp10.000');
       return;
@@ -1475,10 +1570,20 @@ class _WalletTabState extends State<_WalletTab> {
       setState(() => _msg = 'Saldo tidak mencukupi');
       return;
     }
-    if (dest.isEmpty) {
-      setState(() => _msg = 'Isi rekening bank / e-wallet tujuan');
+    if (accNum.length < 6) {
+      setState(
+        () => _msg = _destType == 'EWALLET'
+            ? 'Masukkan nomor HP $_selectedProvider yang valid'
+            : 'Masukkan nomor rekening $_selectedProvider yang valid',
+      );
       return;
     }
+    if (holder.isEmpty) {
+      setState(() => _msg = 'Isi nama pemilik rekening / akun');
+      return;
+    }
+
+    final dest = '$_selectedProvider • $accNum a.n. $holder';
 
     setState(() {
       _busy = true;
@@ -1497,9 +1602,14 @@ class _WalletTabState extends State<_WalletTab> {
         'processedAt': null,
         'processedBy': null,
       });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('wd_dest_type', _destType);
+      await prefs.setString('wd_provider', _selectedProvider);
+      await prefs.setString('wd_account_num', accNum);
+      await prefs.setString('wd_holder_name', holder);
+
       _amountCtrl.clear();
-      _destCtrl.clear();
-      setState(() => _msg = 'Permintaan tarik saldo terkirim ke admin.');
+      setState(() => _msg = 'Permintaan tarik saldo ke $dest terkirim ke admin.');
     } catch (e) {
       setState(() => _msg = e.toString());
     } finally {
@@ -1666,12 +1776,89 @@ class _WalletTabState extends State<_WalletTab> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          Icons.account_balance_wallet,
+                          size: 16,
+                          color: _destType == 'EWALLET' ? Colors.white : GasTechColors.red,
+                        ),
+                        label: const Center(child: Text('E-Wallet')),
+                        selected: _destType == 'EWALLET',
+                        selectedColor: GasTechColors.red,
+                        labelStyle: TextStyle(
+                          color: _destType == 'EWALLET' ? Colors.white : null,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) => setState(() {
+                          _destType = 'EWALLET';
+                          _selectedProvider = _ewalletOptions.first;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          Icons.account_balance,
+                          size: 16,
+                          color: _destType == 'BANK' ? Colors.white : GasTechColors.red,
+                        ),
+                        label: const Center(child: Text('Bank')),
+                        selected: _destType == 'BANK',
+                        selectedColor: GasTechColors.red,
+                        labelStyle: TextStyle(
+                          color: _destType == 'BANK' ? Colors.white : null,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        onSelected: (_) => setState(() {
+                          _destType = 'BANK';
+                          _selectedProvider = _bankOptions.first;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: (_destType == 'BANK' ? _bankOptions : _ewalletOptions)
+                          .contains(_selectedProvider)
+                      ? _selectedProvider
+                      : (_destType == 'BANK' ? _bankOptions.first : _ewalletOptions.first),
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: _destType == 'BANK' ? 'Pilih Nama Bank' : 'Pilih E-Wallet',
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: (_destType == 'BANK' ? _bankOptions : _ewalletOptions)
+                      .map((name) => DropdownMenuItem(value: name, child: Text(name)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedProvider = v);
+                  },
+                ),
                 const SizedBox(height: 10),
                 TextField(
-                  controller: _destCtrl,
+                  controller: _accountNumCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: _destType == 'BANK'
+                        ? 'Nomor Rekening $_selectedProvider'
+                        : 'Nomor HP $_selectedProvider',
+                    hintText: _destType == 'BANK' ? 'Contoh: 1234567890' : 'Contoh: 0812xxxxxxxx',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _holderNameCtrl,
+                  textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Bank / E-Wallet + No Rekening + Nama',
-                    hintText: 'BRI 1234xxxx a.n. Budi / DANA 0812xxxx',
+                    labelText: 'Nama Pemilik Rekening / Akun',
+                    hintText: 'Sesuai nama di rekening / e-wallet',
                     border: OutlineInputBorder(),
                   ),
                 ),
