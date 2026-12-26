@@ -3,13 +3,87 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AdminShell } from '@/components/AdminShell';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase';
 import { DEFAULT_SETTINGS, type AppSettings } from '@/lib/seed';
 
 export default function SettingsPage() {
   const [data, setData] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
+  const [waStatus, setWaStatus] = useState('');
+  const [waBusy, setWaBusy] = useState(false);
+
+  async function checkFonnteStatus() {
+    const base = (data.waGatewayUrl ?? '').trim().replace(/\/+$/, '');
+    if (!base) {
+      setWaStatus('Isi URL WA Gateway (Vercel) terlebih dahulu lalu klik Simpan.');
+      return;
+    }
+    setWaBusy(true);
+    setWaStatus('');
+    try {
+      const idToken = await getFirebaseAuth().currentUser?.getIdToken();
+      const res = await fetch(`${base}/api/wa-send`, {
+        headers: { Authorization: `Bearer ${idToken ?? ''}` },
+      });
+      const json = (await res.json()) as {
+        connected?: boolean;
+        configured?: boolean;
+        device?: string;
+        name?: string;
+        quota?: string | number;
+        reason?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      if (!json.configured) {
+        setWaStatus(`⚠️ ${json.reason || 'FONNTE_TOKEN belum diset di Vercel.'}`);
+      } else if (json.connected) {
+        setWaStatus(
+          `✅ Fonnte Terhubung (${json.name || json.device || 'Device Aktif'}${json.quota != null ? ` • Kuota: ${json.quota}` : ''})`,
+        );
+      } else {
+        setWaStatus('⚠️ Perangkat Fonnte belum terhubung. Scan QR di dashboard fonnte.com.');
+      }
+    } catch (err) {
+      setWaStatus(`❌ Gagal cek koneksi: ${err instanceof Error ? err.message : 'Error'}`);
+    } finally {
+      setWaBusy(false);
+    }
+  }
+
+  async function sendTestWa() {
+    const base = (data.waGatewayUrl ?? '').trim().replace(/\/+$/, '');
+    const target = (data.adminWhatsapp ?? '').trim();
+    if (!base || !target) {
+      setWaStatus('Isi URL WA Gateway dan Nomor WhatsApp Admin terlebih dahulu.');
+      return;
+    }
+    setWaBusy(true);
+    setWaStatus('');
+    try {
+      const idToken = await getFirebaseAuth().currentUser?.getIdToken();
+      const res = await fetch(`${base}/api/wa-send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken ?? ''}`,
+        },
+        body: JSON.stringify({
+          to: target,
+          message:
+            '✅ Tes koneksi *GasTech WA Gateway (Fonnte)* berhasil! Broadcast promo & notifikasi otomatis siap digunakan.',
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      setWaStatus(`✅ Pesan tes berhasil dikirim ke ${target}!`);
+    } catch (err) {
+      setWaStatus(`❌ Gagal kirim tes: ${err instanceof Error ? err.message : 'Error'}`);
+    } finally {
+      setWaBusy(false);
+    }
+  }
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -90,6 +164,41 @@ export default function SettingsPage() {
             onChange={(e) => setData({ ...data, adminWhatsapp: e.target.value })}
             className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
           />
+        </div>
+        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-2.5">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-zinc-800">
+              URL WA Gateway — Fonnte (Vercel)
+            </label>
+            <input
+              value={data.waGatewayUrl ?? ''}
+              onChange={(e) => setData({ ...data, waGatewayUrl: e.target.value })}
+              placeholder="https://gastech-wa.vercel.app"
+              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+            />
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Dipakai untuk kirim broadcast promo otomatis ke customer via Fonnte API.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={waBusy}
+              onClick={() => void checkFonnteStatus()}
+              className="cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#111111] hover:bg-zinc-100 disabled:opacity-60"
+            >
+              {waBusy ? 'Memeriksa...' : 'Cek Koneksi Fonnte'}
+            </button>
+            <button
+              type="button"
+              disabled={waBusy}
+              onClick={() => void sendTestWa()}
+              className="cursor-pointer rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-60"
+            >
+              Tes Kirim WA ke Admin
+            </button>
+          </div>
+          {waStatus && <div className="text-xs font-medium text-zinc-700">{waStatus}</div>}
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-700">URL Gambar QRIS</label>

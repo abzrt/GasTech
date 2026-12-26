@@ -23,9 +23,41 @@ function generateOrderCode(): string {
   return `GT-${rand}`;
 }
 
+const STATUS_ID: Record<string, string> = {
+  WAITING_PAYMENT: 'Menunggu Pembayaran Awal',
+  SEARCHING: 'Sedang Mencari Kurir',
+  ACCEPTED: 'Kurir Menuju Titik Jemput',
+  AT_PICKUP: 'Kurir Tiba di Titik Jemput',
+  ON_TRIP: 'Kurir Dalam Perjalanan ke Tujuan',
+  ARRIVED: 'Kurir Sudah Sampai di Tujuan',
+  COMPLETED: 'Pesanan Selesai',
+  CANCELLED: 'Pesanan Dibatalkan',
+};
+
+async function sendViaFonnte(target: string, message: string): Promise<void> {
+  const token = (process.env.FONNTE_TOKEN ?? '').trim();
+  if (!token) return;
+  const form = new URLSearchParams();
+  form.set('target', target);
+  form.set('message', message);
+  form.set('countryCode', '62');
+  await fetch('https://api.fonnte.com/send', {
+    method: 'POST',
+    headers: {
+      Authorization: token,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: form.toString(),
+  }).catch(() => {});
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
-    return res.status(200).json({ status: 'ok', service: 'GasTech AutoResponder WA Webhook' });
+    return res.status(200).json({
+      status: 'ok',
+      service: 'GasTech WA Gateway (Fonnte + AutoResponder)',
+      fonnteConfigured: Boolean((process.env.FONNTE_TOKEN ?? '').trim()),
+    });
   }
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -42,11 +74,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const body = req.body ?? {};
-    const q = body.query ?? {};
-    const isGroup = Boolean(q.isGroup);
-    const senderRaw = String(q.sender ?? '').trim();
-    const message = String(q.message ?? '').trim();
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const q = (body.query ?? {}) as Record<string, unknown>;
+
+    // Deteksi format Fonnte vs AutoResponder WA
+    const isFonntePayload = !body.query && typeof body.sender === 'string';
+    const isGroup = isFonntePayload
+      ? String(body.sender ?? '').includes('@g.us') || Boolean(body.member)
+      : Boolean(q.isGroup);
+    const senderRaw = String(isFonntePayload ? body.sender ?? '' : q.sender ?? '').trim();
+    const senderName = String(
+      isFonntePayload ? body.name ?? body.pushname ?? '' : q.sender ?? '',
+    ).trim();
+    const message = String(
+      isFonntePayload ? body.message ?? body.text ?? '' : q.message ?? '',
+    ).trim();
 
     // Abaikan pesan grup atau pesan kosong
     if (isGroup || !senderRaw || !message) {
@@ -60,11 +102,42 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const db = getDb();
 
+    // Perintah cepat: CEK GT-xxxx untuk melacak status pesanan via WA
+    const cekMatch = message.match(/\b(?:cek|lacak|status)\s+(GT-\d{3,6})\b/i);
+    if (cekMatch) {
+      const targetCode = cekMatch[1].toUpperCase();
+      const trackSnap = await db.collection('publicTracking').doc(targetCode).get();
+      let replyText: string;
+      if (!trackSnap.exists) {
+        replyText = `Kode pesanan *${targetCode}* belum ditemukan di sistem GasTech. Pastikan kode order benar ya Kak 🙏`;
+      } else {
+        const t = trackSnap.data() ?? {};
+        const st = STATUS_ID[String(t.status ?? '')] ?? String(t.status ?? '-');
+        const kurir = t.courierName
+          ? `${t.courierName}${t.courierPlate ? ` (${t.courierPlate})` : ''}`
+          : 'Sedang mencarikan kurir';
+        replyText =
+          `📍 *Status Pesanan ${targetCode}*\n` +
+          `• Status: *${st}*\n` +
+          `• Kurir: ${kurir}\n` +
+          `• Lacak peta realtime: https://gastech.my.id/track?code=${targetCode}`;
+      }
+      if (isFonntePayload) await sendViaFonnte(customerWa, replyText);
+      return res.status(200).json({ replies: [{ message: replyText }] });
+    }
+
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
     const activeSnap = await db
       .collection('orders')
       .where('customerWa', '==', customerWa)
-      .where('status', 'in', ['WAITING_PAYMENT', 'SEARCHING', 'ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED'])
+      .where('status', 'in', [
+        'WAITING_PAYMENT',
+        'SEARCHING',
+        'ACCEPTED',
+        'AT_PICKUP',
+        'ON_TRIP',
+        'ARRIVED',
+      ])
       .limit(1)
       .get();
 
@@ -87,13 +160,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const commPct = Number(settingsSnap.data()?.commissionPercent ?? 10);
     const commission = Math.round((fare * commPct) / 100);
 
-    const areasSnap = await db.collection('serviceAreas').where('active', '==', true).limit(1).get();
+    const areasSnap = await db
+      .collection('serviceAreas')
+      .where('active', '==', true)
+      .limit(1)
+      .get();
     const defaultArea = areasSnap.docs[0];
     const areaId = defaultArea?.id ?? 'pulau-nunukan';
     const areaName = String(defaultArea?.data()?.name ?? 'Pulau Nunukan');
 
     const code = generateOrderCode();
-    const customerName = senderRaw.replace(/^\+/, '');
+    const customerName = senderName.replace(/^\+/, '') || customerWa;
 
     // Simpan / update data pelanggan
     await db
@@ -146,16 +223,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
       items: [],
       settled: false,
-      createdBy: 'wa-autoresponder',
+      createdBy: isFonntePayload ? 'fonnte-gateway' : 'wa-autoresponder',
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       completedAt: null,
     });
 
+    // Mirror awal ke publicTracking agar pelanggan bisa langsung pantau
+    await db
+      .collection('publicTracking')
+      .doc(code)
+      .set(
+        {
+          code,
+          status: 'SEARCHING',
+          serviceType: 'RIDE',
+          areaName,
+          courierName: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      )
+      .catch(() => {});
+
     const replyText =
       onlineCount > 0
-        ? `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini ada *${onlineCount} kurir ready* yang sedang online — sistem kami sudah meneruskan nomor WA Anda ke kurir agar segera menghubungi Kakak.\n\nMohon ditunggu sebentar ya Kak! 🙏`
-        : `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini semua kurir sedang sibuk/offline — begitu ada kurir yang ready, kurir atau admin kami akan segera menghubungi Kakak ya! 🙏`;
+        ? `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini ada *${onlineCount} kurir ready* yang sedang online — sistem kami sudah meneruskan pesanan Kakak ke kurir agar segera menghubungi.\n\nLacak posisi kurir realtime di:\nhttps://gastech.my.id/track?code=${code}\n\nMohon ditunggu sebentar ya Kak! 🙏`
+        : `Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗\n\nPesan Anda sudah kami terima (Kode: *${code}*). Saat ini semua kurir sedang sibuk/offline — begitu ada kurir yang ready, kurir atau admin kami akan segera menghubungi Kakak ya!\n\nPantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
+
+    if (isFonntePayload) {
+      await sendViaFonnte(customerWa, replyText);
+    }
 
     return res.status(200).json({
       replies: [{ message: replyText }],

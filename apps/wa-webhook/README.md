@@ -1,25 +1,19 @@
-# GasTech AutoResponder WA Webhook
+# GasTech WA Gateway (Fonnte + AutoResponder)
 
-Endpoint gratis (deploy ke Vercel) yang menghubungkan aplikasi **AutoResponder for WA** di HP Android Admin ke **Cloud Firestore GasTech**.
+Backend serverless gratis di **Vercel** yang menghubungkan WhatsApp ke Firestore GasTech untuk:
+1. **Inbound (`POST /api/wa-webhook`):** Menerima pesan pelanggan dari **Fonnte** (atau AutoResponder WA), membuat order `SEARCHING` otomatis ke APK kurir, membalas otomatis + link tracking, serta melayani perintah `CEK GT-xxxx`.
+2. **Outbound (`GET & POST /api/wa-send`):** Mengecek status perangkat Fonnte dan mengirim pesan / broadcast promo otomatis dari Panel Admin Web (terproteksi Firebase ID Token milik admin/kurir aktif).
 
-## 1. Ambil Service Account Key dari Firebase
-1. Buka [Firebase Console → Service Accounts](https://console.firebase.google.com/project/gastech-c1af5/settings/serviceaccounts/adminsdk).
-2. Klik **Generate new private key** → unduh file `.json`.
+## Cara Setup Fonnte (3 Langkah)
 
-## 2. Deploy Gratis ke Vercel
-1. Login di [vercel.com](https://vercel.com) (pakai akun GitHub `abzrt`).
-2. **Add New → Project** → pilih repo **`abzrt/GasTech`**.
-3. Ubah **Root Directory** menjadi **`apps/wa-webhook`**.
-4. Tambahkan **Environment Variables**:
-   - `FIREBASE_SERVICE_ACCOUNT_JSON` → tempel seluruh isi file `.json` dari langkah 1.
-   - `WEBHOOK_SECRET` → isi kode rahasia bebas (contoh: `gastech2026`).
-5. Klik **Deploy** → Anda akan mendapat URL seperti:
-   `https://gastech-wa-webhook.vercel.app/api/wa-webhook?secret=gastech2026`
-
-## 3. Setting di Aplikasi AutoResponder for WA (HP Android Admin)
-1. Instal **AutoResponder for WA** dari Google Play Store di HP yang memakai WhatsApp Admin GasTech.
-2. Buat **Rule baru (+):**
-   - **Received message:** pilih **`All`** (`*`)
-   - **Connect own server:** aktifkan, lalu masukkan URL Webhook Vercel di atas (`https://.../api/wa-webhook?secret=gastech2026`).
-   - **Receiver:** pilih **Individuals** (jangan grup).
-3. Aktifkan AutoResponder — selesai! Setiap pelanggan yang chat ke WA Admin akan otomatis dibalas selamat datang, dan ordernya langsung masuk ke APK semua kurir yang sedang **ONLINE**.
+1. **Daftar gratis di https://fonnte.com** → tambahkan Device WhatsApp → scan QR pakai nomor WA khusus GasTech → salin **API Token**.
+2. **Deploy folder `apps/wa-webhook` ke Vercel** dan isi Environment Variables berikut di Vercel Project Settings:
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` — isi JSON service account Firebase `gastech-c1af5`
+   - `FONNTE_TOKEN` — API Token dari dashboard Fonnte
+   - `WEBHOOK_SECRET` *(opsional)* — string rahasia untuk query `?secret=...`
+3. **Pasang Webhook & URL Gateway:**
+   - Di **Dashboard Fonnte → Device → Webhook URL**, isi:
+     `https://<domain-vercel-anda>.vercel.app/api/wa-webhook`
+   - Di **Panel Admin GasTech → Pengaturan → URL WA Gateway (Vercel)**, isi:
+     `https://<domain-vercel-anda>.vercel.app`
+   - Klik **Cek Koneksi Fonnte** dan **Tes Kirim WA** untuk memastikan langsung terhubung!

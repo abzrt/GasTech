@@ -10,6 +10,7 @@ export interface AppSettings {
   withdrawalMin: number;
   qrisImageUrl: string;
   adminWhatsapp: string;
+  waGatewayUrl?: string;
   offerTimeoutSec: number;
 }
 
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   withdrawalMin: 10000,
   qrisImageUrl: 'https://gastech.my.id/qris-admin.jpg',
   adminWhatsapp: '',
+  waGatewayUrl: '',
   offerTimeoutSec: 20,
 };
 

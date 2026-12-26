@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase';
 import { buildWaLink } from '@/lib/orders';
 import type { ServiceAreaDoc } from '@/lib/seed';
 
@@ -154,6 +154,10 @@ export default function BroadcastsPage() {
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
   const [sentCustomerIds, setSentCustomerIds] = useState<Set<string>>(new Set());
   const [savingCustomer, setSavingCustomer] = useState(false);
+  const [waGatewayUrl, setWaGatewayUrl] = useState('');
+  const [autoSending, setAutoSending] = useState(false);
+  const [autoProgress, setAutoProgress] = useState({ done: 0, failed: 0, total: 0 });
+  const cancelAutoRef = useRef(false);
 
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -176,11 +180,15 @@ export default function BroadcastsPage() {
     const u4 = onSnapshot(collection(db, 'customers'), (snap) =>
       setCustomers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CustomerDoc, 'id'>) }))),
     );
+    const u5 = onSnapshot(doc(db, 'settings', 'app'), (snap) => {
+      if (snap.exists()) setWaGatewayUrl(String(snap.data().waGatewayUrl ?? '').trim());
+    });
     return () => {
       u1();
       u2();
       u3();
       u4();
+      u5();
     };
   }, []);
 
@@ -334,6 +342,83 @@ export default function BroadcastsPage() {
     if (!uMessage.trim()) return;
     await navigator.clipboard.writeText(uMessage.trim());
     showToast('Teks pesan promo disalin ke clipboard.');
+  }
+
+  async function onAutoSendFonnte() {
+    const base = waGatewayUrl.replace(/\/+$/, '');
+    if (!base) {
+      setError('Atur "URL WA Gateway — Fonnte (Vercel)" terlebih dahulu di menu Pengaturan.');
+      return;
+    }
+    if (!uMessage.trim()) {
+      setError('Isi pesan WhatsApp terlebih dahulu.');
+      return;
+    }
+    const recipients = (
+      selectedCustomerIds.size > 0
+        ? customers.filter((c) => selectedCustomerIds.has(c.id))
+        : filteredCustomers
+    ).filter((c) => !sentCustomerIds.has(c.id));
+
+    if (recipients.length === 0) {
+      setError('Semua pelanggan terpilih sudah berstatus Terkirim (atau daftar kosong).');
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `Kirim pesan otomatis via Fonnte ke ${recipients.length} pelanggan dengan jeda aman 4–7 detik per pesan?`,
+      )
+    ) {
+      return;
+    }
+
+    cancelAutoRef.current = false;
+    setAutoSending(true);
+    setError('');
+    setAutoProgress({ done: 0, failed: 0, total: recipients.length });
+
+    let done = 0;
+    let failed = 0;
+    const idToken = await getFirebaseAuth().currentUser?.getIdToken();
+
+    for (let i = 0; i < recipients.length; i++) {
+      if (cancelAutoRef.current) break;
+      const c = recipients[i];
+      const wa = c.waNumber || c.id;
+      const personalized = renderCustomerMessage(uMessage, c.name);
+      try {
+        const res = await fetch(`${base}/api/wa-send`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken ?? ''}`,
+          },
+          body: JSON.stringify({ to: wa, message: personalized }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { ok?: boolean };
+        if (res.ok && json.ok) {
+          done++;
+          markCustomerSent(c.id);
+        } else {
+          failed++;
+        }
+      } catch {
+        failed++;
+      }
+      setAutoProgress({ done, failed, total: recipients.length });
+
+      // Jeda acak 4–7 detik antar pengiriman untuk keamanan anti-banned WhatsApp
+      if (i + 1 < recipients.length && !cancelAutoRef.current) {
+        const ms = 4000 + Math.floor(Math.random() * 3000);
+        await new Promise((r) => setTimeout(r, ms));
+      }
+    }
+
+    setAutoSending(false);
+    showToast(
+      `Broadcast Fonnte selesai: ${done} terkirim${failed > 0 ? `, ${failed} gagal` : ''}.`,
+    );
   }
 
   async function onSaveCustomerBroadcast(e: FormEvent) {
@@ -795,8 +880,28 @@ export default function BroadcastsPage() {
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
                     placeholder="Cari nama / nomor WA..."
-                    className="w-48 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                    className="w-44 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
                   />
+                  {autoSending ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cancelAutoRef.current = true;
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#d32f2f] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#b71c1c]"
+                    >
+                      Stop ({autoProgress.done + autoProgress.failed}/{autoProgress.total})
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void onAutoSendFonnte()}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Kirim Otomatis (Fonnte)
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void copySelectedNumbers()}
