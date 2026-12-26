@@ -191,14 +191,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ replies: [{ message: replyText }] });
     }
 
-    // Deteksi apakah pelanggan sudah memilih salah satu dari 5 jenis layanan
-    const selectedService = detectServiceChoice(message);
-    if (!selectedService) {
-      // Salam perkenalan + 5 opsi pilihan orderan (belum membuat order)
-      if (isFonntePayload) await sendViaFonnte(customerWa, WELCOME_MENU_TEXT);
-      return res.status(200).json({ replies: [{ message: WELCOME_MENU_TEXT }] });
-    }
-
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
     // Filter status di memori agar tidak membutuhkan composite index Firestore
     const ACTIVE_STATUSES = new Set([
@@ -221,11 +213,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (activeDoc) {
       const existingCode = String(activeDoc.data()?.code ?? '');
       const existingReply =
-        `Halo Kak! Pesanan Kakak sebelumnya (*${existingCode}*) masih dalam proses ya 🙏\n` +
-        `Silakan menunggu, kurir kami sedang menanganinya.\n\n` +
-        `📍 Lacak pesanan: https://gastech.my.id/track?code=${existingCode}`;
+        `Silakan ditunggu ya Kak 🙏\n` +
+        `Pesanan Kakak (*${existingCode}*) sedang kami proses dan kurir yang ready akan segera menghubungi Kakak.\n\n` +
+        `🌐 Atau cek status pesanan via web di:\n` +
+        `https://gastech.my.id/track?code=${existingCode}`;
       if (isFonntePayload) await sendViaFonnte(customerWa, existingReply);
       return res.status(200).json({ replies: [{ message: existingReply }] });
+    }
+
+    // Deteksi apakah pelanggan sudah memilih salah satu dari 5 jenis layanan
+    const selectedService = detectServiceChoice(message);
+    if (!selectedService) {
+      // Salam perkenalan + 5 opsi pilihan orderan (belum membuat order)
+      if (isFonntePayload) await sendViaFonnte(customerWa, WELCOME_MENU_TEXT);
+      return res.status(200).json({ replies: [{ message: WELCOME_MENU_TEXT }] });
     }
 
     // Cek jumlah kurir aktif yang sedang ONLINE
