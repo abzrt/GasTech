@@ -194,28 +194,31 @@ jobs:
 
           # Tambah FileProvider untuk instalasi APK langsung dari dalam aplikasi (tanpa browser)
           if "android.support.FILE_PROVIDER_PATHS" not in text:
-              provider_xml = """        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-    </application>"""
+              provider_xml = (
+                  '        <provider\n'
+                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:authorities="${applicationId}.fileprovider"\n'
+                  '            android:exported="false"\n'
+                  '            android:grantUriPermissions="true">\n'
+                  '            <meta-data\n'
+                  '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                  '                android:resource="@xml/file_paths" />\n'
+                  '        </provider>\n'
+                  '    </application>'
+              )
               text = text.replace("</application>", provider_xml, 1)
           manifest_path.write_text(text)
 
           xml_dir = Path("android/app/src/main/res/xml")
           xml_dir.mkdir(parents=True, exist_ok=True)
-          (xml_dir / "file_paths.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-<paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <cache-path name="apk_cache" path="." />
-    <external-cache-path name="ext_apk_cache" path="." />
-    <files-path name="apk_files" path="." />
-</paths>
-""")
+          (xml_dir / "file_paths.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <cache-path name="apk_cache" path="." />\n'
+              '    <external-cache-path name="ext_apk_cache" path="." />\n'
+              '    <files-path name="apk_files" path="." />\n'
+              '</paths>\n'
+          )
 
           # Tambah MethodChannel moveToBackground + installApk di MainActivity.kt
           for kt in Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
