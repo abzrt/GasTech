@@ -191,27 +191,87 @@ jobs:
           if missing:
               inject = "\n    ".join(missing) + "\n    <application"
               text = text.replace("<application", inject, 1)
-              manifest_path.write_text(text)
 
-          # Tambah MethodChannel moveTaskToBack di MainActivity.kt agar APK bisa jalan di background saat ditutup
+          # Tambah FileProvider untuk instalasi APK langsung dari dalam aplikasi (tanpa browser)
+          if "android.support.FILE_PROVIDER_PATHS" not in text:
+              provider_xml = """        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>"""
+              text = text.replace("</application>", provider_xml, 1)
+          manifest_path.write_text(text)
+
+          xml_dir = Path("android/app/src/main/res/xml")
+          xml_dir.mkdir(parents=True, exist_ok=True)
+          (xml_dir / "file_paths.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="apk_cache" path="." />
+    <external-cache-path name="ext_apk_cache" path="." />
+    <files-path name="apk_files" path="." />
+</paths>
+""")
+
+          # Tambah MethodChannel moveToBackground + installApk di MainActivity.kt
           for kt in Path("android/app/src/main/kotlin").rglob("MainActivity.kt"):
               pkg_line = next((l for l in kt.read_text().splitlines() if l.startswith("package ")), "package id.my.gastech.gastech_courier")
               kt.write_text(f"""{pkg_line}
 
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import android.provider.Settings
+          import androidx.core.content.FileProvider
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
+          import java.io.File
 
           class MainActivity : FlutterActivity() {{
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
                   super.configureFlutterEngine(flutterEngine)
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "id.my.gastech/app_lifecycle")
                       .setMethodCallHandler {{ call, result ->
-                          if (call.method == "moveToBackground") {{
-                              moveTaskToBack(true)
-                              result.success(true)
-                          }} else {{
-                              result.notImplemented()
+                          when (call.method) {{
+                              "moveToBackground" -> {{
+                                  moveTaskToBack(true)
+                                  result.success(true)
+                              }}
+                              "installApk" -> {{
+                                  val path = call.argument<String>("path")
+                                  if (path.isNullOrEmpty()) {{
+                                      result.error("INVALID_PATH", "Path APK kosong", null)
+                                      return@setMethodCallHandler
+                                  }}
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {{
+                                      val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {{
+                                          data = Uri.parse("package:$packageName")
+                                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                      }}
+                                      startActivity(settingsIntent)
+                                      result.success("NEED_PERMISSION")
+                                      return@setMethodCallHandler
+                                  }}
+                                  try {{
+                                      val file = File(path)
+                                      val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                                      val installIntent = Intent(Intent.ACTION_VIEW).apply {{
+                                          setDataAndType(uri, "application/vnd.android.package-archive")
+                                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                      }}
+                                      startActivity(installIntent)
+                                      result.success("OK")
+                                  }} catch (e: Exception) {{
+                                      result.error("INSTALL_ERR", e.message, null)
+                                  }}
+                              }}
+                              else -> result.notImplemented()
                           }}
                       }}
               }}
