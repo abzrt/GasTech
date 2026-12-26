@@ -924,51 +924,166 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-Widget _buildAdminQrisImage({String url = '', double height = 240}) {
-  if (url.startsWith('http')) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Image.network(
-        url,
-        height: height,
-        fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => Image.asset(
-          'assets/qris-admin.jpg',
+Widget _buildAdminQrisImage({String url = '', double height = 220}) {
+  final Widget img = url.startsWith('http')
+      ? Image.network(
+          url,
+          width: height,
           height: height,
           fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Image.asset(
+            'assets/qris-admin.jpg',
+            width: height,
+            height: height,
+            fit: BoxFit.contain,
+          ),
+        )
+      : Image.asset(
+          'assets/qris-admin.jpg',
+          width: height,
+          height: height,
+          fit: BoxFit.contain,
+        );
+
+  return Container(
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: GasTechColors.red.withValues(alpha: 0.25), width: 1.5),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.16),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
         ),
-      ),
-    );
-  }
-  return ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: Image.asset(
-      'assets/qris-admin.jpg',
-      height: height,
-      fit: BoxFit.contain,
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: img,
     ),
   );
 }
 
 void showAdminCommissionQrisDialog(BuildContext context, {String adminQrisUrl = ''}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
   showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('QRIS GasTech • Setor Komisi'),
-      content: Column(
+    builder: (ctx) => Dialog(
+      backgroundColor: isDark ? GasTechColors.darkCard : GasTechColors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 26),
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'Scan QRIS GasTech Kurir Nunukan di bawah untuk setor komisi / top-up deposit, lalu konfirmasi lewat Chat Admin agar saldo segera diperbarui.',
-            style: TextStyle(fontSize: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [GasTechColors.red, GasTechColors.redDark],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset('assets/logo.jpg', width: 38, height: 38, fit: BoxFit.cover),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'QRIS GasTech',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Setor Komisi & Top-Up Deposit',
+                        style: TextStyle(color: Colors.white70, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'QRIS',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          _buildAdminQrisImage(url: adminQrisUrl, height: 260),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'GasTech Kurir Nunukan',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'NMID: ID1026674333210',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 0.4,
+                    color: isDark ? Colors.white60 : Colors.grey.shade600,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _buildAdminQrisImage(url: adminQrisUrl, height: 215),
+                const SizedBox(height: 14),
+                Text(
+                  'Scan dari m-Banking atau e-Wallet mana saja, lalu konfirmasi lewat Chat Admin agar saldo segera diperbarui.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: isDark ? Colors.white70 : Colors.grey.shade700,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDark ? Colors.white12 : GasTechColors.black,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Tutup'),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
-      ],
     ),
   );
 }
