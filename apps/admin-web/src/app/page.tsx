@@ -214,7 +214,7 @@ export default function LandingPage() {
           {adminWa ? (
             <a
               href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
-                `Halo Admin GasTech, saya mau pesan *${quickService}* di Nunukan.\n• Alamat Jemput:\n• Alamat Tujuan:\n• Catatan:`,
+                `Halo GasTech, saya mau pesan *${quickService}*.`,
               )}`}
               target="_blank"
               rel="noopener noreferrer"

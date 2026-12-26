@@ -61,9 +61,8 @@ function buildWelcomeMenuText(timeoutMin: number): string {
     `3️⃣ *Kirim Barang* — Kirim paket, makanan & dokumen\n` +
     `4️⃣ *Jastip / Titip Beli* — Titip belanja makanan/kebutuhan\n` +
     `5️⃣ *Carteran / Antar Jemput Sekolah* — Langganan & carteran\n\n` +
-    `💡 Balas dengan angka *1–5* (boleh sekalian tulis alamat/catatan ya Kak).\n` +
-    `Contoh: *1 jemput di Pasar Inhutani ke Pelabuhan*\n\n` +
-    `⏳ _Sesi chat akan otomatis ditutup dalam ${timeoutMin} menit jika belum ada pilihan._`
+    `💡 Cukup balas dengan angka *1–5* sesuai layanan yang Kakak mau ya!\n\n` +
+    `⏳ _Sesi chat akan otomatis berakhir dalam ${timeoutMin} menit jika belum ada pilihan._`
   );
 }
 
