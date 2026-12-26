@@ -96,9 +96,23 @@ export default function SettingsPage() {
           <input
             value={data.qrisImageUrl}
             onChange={(e) => setData({ ...data, qrisImageUrl: e.target.value })}
-            placeholder="https://..."
+            placeholder="https://gastech.my.id/qris-admin.jpg"
             className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
           />
+          <div className="mt-2 flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+            <img
+              src={data.qrisImageUrl || '/qris-admin.jpg'}
+              alt="QRIS Admin GasTech"
+              className="h-24 w-auto rounded-md border border-zinc-200 bg-white object-contain"
+            />
+            <div className="text-xs text-zinc-600">
+              <div className="font-semibold text-[#111111]">QRIS GasTech Kurir Nunukan</div>
+              <p className="mt-0.5">
+                Digunakan untuk setor/top-up komisi kurir dan sebagai QRIS cadangan bila QRIS
+                pribadi kurir bermasalah.
+              </p>
+            </div>
+          </div>
         </div>
 
         {saved && <div className="rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700">{saved}</div>}

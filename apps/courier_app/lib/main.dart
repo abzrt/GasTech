@@ -924,6 +924,55 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+Widget _buildAdminQrisImage({String url = '', double height = 240}) {
+  if (url.startsWith('http')) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        url,
+        height: height,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Image.asset(
+          'assets/qris-admin.jpg',
+          height: height,
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: Image.asset(
+      'assets/qris-admin.jpg',
+      height: height,
+      fit: BoxFit.contain,
+    ),
+  );
+}
+
+void showAdminCommissionQrisDialog(BuildContext context, {String adminQrisUrl = ''}) {
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('QRIS GasTech • Setor Komisi'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Scan QRIS GasTech Kurir Nunukan di bawah untuk setor komisi / top-up deposit, lalu konfirmasi lewat Chat Admin agar saldo segera diperbarui.',
+            style: TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          _buildAdminQrisImage(url: adminQrisUrl, height: 260),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+      ],
+    ),
+  );
+}
+
 class _OrdersTab extends StatelessWidget {
   const _OrdersTab({
     required this.uid,
@@ -1004,32 +1053,7 @@ class _OrdersTab extends StatelessWidget {
   }
 
   void _showAdminTopupQris(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Setor / Top-Up Komisi'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Scan QRIS Admin GasTech di bawah untuk setor komisi, lalu konfirmasi lewat Chat Admin agar saldo segera diperbarui.',
-              style: TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            if (adminQrisUrl.isNotEmpty)
-              Image.network(adminQrisUrl, height: 220, fit: BoxFit.contain)
-            else
-              const Text(
-                'QRIS Admin belum diatur di menu Pengaturan admin.',
-                style: TextStyle(fontSize: 12, color: GasTechColors.red),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
-        ],
-      ),
-    );
+    showAdminCommissionQrisDialog(context, adminQrisUrl: adminQrisUrl);
   }
 
   @override
@@ -1776,10 +1800,23 @@ class _WalletTabState extends State<_WalletTab> {
                   const Padding(
                     padding: EdgeInsets.only(top: 6),
                     child: Text(
-                      'Saldo minus (komisi 10% dari order Cash). Silakan setor ke admin.',
+                      'Saldo minus (komisi 10% dari order Cash / QRIS Kurir). Silakan setor ke QRIS GasTech.',
                       style: TextStyle(color: Colors.amberAccent, fontSize: 12),
                     ),
                   ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white38),
+                    ),
+                    onPressed: () => showAdminCommissionQrisDialog(context),
+                    icon: const Icon(Icons.qr_code_2, color: Colors.amberAccent),
+                    label: const Text('Setor Komisi / Top-Up (QRIS GasTech)'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -2092,6 +2129,7 @@ class ActiveOrderCard extends StatefulWidget {
 
 class _ActiveOrderCardState extends State<ActiveOrderCard> {
   String _selectedMethod = 'CASH';
+  bool _useBackupAdminQris = false;
   bool _busy = false;
   bool _uploadingPhoto = false;
   bool _editingCustom = false;
@@ -2234,7 +2272,8 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
       final alreadyPaid = payment['status'] == 'PAID';
 
       if (!alreadyPaid) {
-        final hasCourierQris = courierAvatarProvider(widget.courierQrisUrl) != null;
+        final hasCourierQris =
+            courierAvatarProvider(widget.courierQrisUrl) != null && !_useBackupAdminQris;
         payment['status'] = 'PAID';
         payment['method'] = _selectedMethod;
         if (_selectedMethod == 'QRIS') {
@@ -2671,7 +2710,8 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   Builder(
                     builder: (_) {
                       final personalQris = courierAvatarProvider(widget.courierQrisUrl);
-                      if (personalQris != null) {
+                      final showPersonal = personalQris != null && !_useBackupAdminQris;
+                      if (showPersonal) {
                         return Padding(
                           padding: const EdgeInsets.only(top: 10),
                           child: Column(
@@ -2698,16 +2738,16 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                   child: Image(image: personalQris, height: 220, fit: BoxFit.contain),
                                 ),
                               ),
+                              const SizedBox(height: 6),
+                              TextButton.icon(
+                                onPressed: () => setState(() => _useBackupAdminQris = true),
+                                icon: const Icon(Icons.swap_horiz, size: 16, color: GasTechColors.red),
+                                label: const Text(
+                                  'QRIS bermasalah? Pakai QRIS Cadangan GasTech',
+                                  style: TextStyle(fontSize: 11, color: GasTechColors.red),
+                                ),
+                              ),
                             ],
-                          ),
-                        );
-                      }
-                      if (widget.adminQrisUrl.isEmpty) {
-                        return const Padding(
-                          padding: EdgeInsets.only(top: 8),
-                          child: Text(
-                            'Belum ada QRIS pribadi maupun QRIS admin. Upload QRIS Anda di tab Profil.',
-                            style: TextStyle(fontSize: 11),
                           ),
                         );
                       }
@@ -2715,15 +2755,36 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                         padding: const EdgeInsets.only(top: 10),
                         child: Column(
                           children: [
-                            const Text(
-                              'QRIS Admin GasTech (Upload QRIS Anda di tab Profil untuk pakai QRIS pribadi)',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 10, color: Colors.grey),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: GasTechColors.red.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Text(
+                                'QRIS Cadangan GasTech Kurir Nunukan',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: GasTechColors.red,
+                                ),
+                              ),
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 8),
                             Center(
-                              child: Image.network(widget.adminQrisUrl, height: 220, fit: BoxFit.contain),
+                              child: _buildAdminQrisImage(url: widget.adminQrisUrl, height: 240),
                             ),
+                            if (personalQris != null) ...[
+                              const SizedBox(height: 4),
+                              TextButton.icon(
+                                onPressed: () => setState(() => _useBackupAdminQris = false),
+                                icon: const Icon(Icons.swap_horiz, size: 16),
+                                label: const Text(
+                                  'Kembali ke QRIS Pribadi Kurir',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       );

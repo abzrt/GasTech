@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   commissionPercent: 10,
   courierMinBalance: -20000,
   withdrawalMin: 10000,
-  qrisImageUrl: '',
+  qrisImageUrl: 'https://gastech.my.id/qris-admin.jpg',
   adminWhatsapp: '',
   offerTimeoutSec: 20,
 };
