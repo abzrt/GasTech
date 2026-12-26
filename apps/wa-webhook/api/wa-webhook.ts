@@ -41,14 +41,23 @@ async function sendViaFonnte(target: string, message: string): Promise<void> {
   form.set('target', target);
   form.set('message', message);
   form.set('countryCode', '62');
-  await fetch('https://api.fonnte.com/send', {
+  const resp = await fetch('https://api.fonnte.com/send', {
     method: 'POST',
     headers: {
       Authorization: token,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: form.toString(),
-  }).catch(() => {});
+  }).catch((err) => {
+    console.error('Fonnte send network error:', err);
+    return null;
+  });
+  if (resp) {
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || (data as Record<string, unknown>).status === false) {
+      console.error('Fonnte send failed:', resp.status, data);
+    }
+  }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -73,12 +82,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ replies: [] });
   }
 
+  let isFonntePayload = false;
+  let customerWa = '';
+
   try {
-    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawBody =
+      typeof req.body === 'string'
+        ? (JSON.parse(req.body) as Record<string, unknown>)
+        : ((req.body ?? {}) as Record<string, unknown>);
+    const body = rawBody ?? {};
     const q = (body.query ?? {}) as Record<string, unknown>;
 
     // Deteksi format Fonnte vs AutoResponder WA
-    const isFonntePayload = !body.query && typeof body.sender === 'string';
+    isFonntePayload = !body.query && typeof body.sender === 'string';
     const isGroup = isFonntePayload
       ? String(body.sender ?? '').includes('@g.us') || Boolean(body.member)
       : Boolean(q.isGroup);
@@ -95,7 +111,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ replies: [] });
     }
 
-    const customerWa = normalizeWa(senderRaw);
+    customerWa = normalizeWa(senderRaw);
     if (customerWa.length < 9) {
       return res.status(200).json({ replies: [] });
     }
@@ -127,21 +143,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
-    const activeSnap = await db
+    // Filter status di memori agar tidak membutuhkan composite index Firestore
+    const ACTIVE_STATUSES = new Set([
+      'WAITING_PAYMENT',
+      'SEARCHING',
+      'ACCEPTED',
+      'AT_PICKUP',
+      'ON_TRIP',
+      'ARRIVED',
+    ]);
+    const customerOrdersSnap = await db
       .collection('orders')
       .where('customerWa', '==', customerWa)
-      .where('status', 'in', [
-        'WAITING_PAYMENT',
-        'SEARCHING',
-        'ACCEPTED',
-        'AT_PICKUP',
-        'ON_TRIP',
-        'ARRIVED',
-      ])
-      .limit(1)
+      .limit(20)
       .get();
+    const hasActiveOrder = customerOrdersSnap.docs.some((d) =>
+      ACTIVE_STATUSES.has(String(d.data()?.status ?? '')),
+    );
 
-    if (!activeSnap.empty) {
+    if (hasActiveOrder) {
       // Sudah ada order aktif — jangan buat order baru dan jangan balas berulang
       return res.status(200).json({ replies: [] });
     }
@@ -260,13 +280,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   } catch (err) {
     console.error('WA Webhook error:', err);
+    const fallbackMessage =
+      'Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗. Pesan Anda sudah kami terima, admin kami akan segera membantu mencarikan kurir yang ready ya!';
+    if (isFonntePayload && customerWa.length >= 9) {
+      await sendViaFonnte(customerWa, fallbackMessage);
+    }
     return res.status(200).json({
-      replies: [
-        {
-          message:
-            'Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗. Pesan Anda sudah kami terima, admin kami akan segera membantu mencarikan kurir yang ready ya!',
-        },
-      ],
+      replies: [{ message: fallbackMessage }],
     });
   }
 }
