@@ -2690,59 +2690,12 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   icon: const Icon(Icons.camera_alt, size: 16),
                   label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Foto Bukti (${photos.length})'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => sendDigitalReceiptWa(o, widget.courierName),
-                  icon: const Icon(Icons.receipt_long, size: 16, color: GasTechColors.red),
-                  label: const Text('Kirim Nota WA'),
-                ),
                 OutlinedButton(
                   onPressed: () => setState(() => _editingCustom = !_editingCustom),
                   child: Text(_editingCustom ? 'Tutup Edit' : 'Custom Order'),
                 ),
               ],
             ),
-
-            // Template Chat WA Cepat 1-Klik saat di jalan
-            if ((o['customerWa'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final tpl in [
-                      (
-                        'Menuju Jemput',
-                        'Halo Kak, saya ${widget.courierName} (GasTech ${o['code'] ?? ''}) sedang menuju lokasi jemput ya 🛵',
-                      ),
-                      (
-                        'Sudah di Jemput',
-                        'Halo Kak, saya sudah sampai di titik jemput untuk pesanan ${o['code'] ?? ''} ya 📍',
-                      ),
-                      (
-                        'Sedang Belanja',
-                        'Halo Kak, pesanan jastip ${o['code'] ?? ''} sedang saya belikan. Mohon ditunggu sebentar ya 🛍️',
-                      ),
-                      (
-                        'Sudah di Tujuan',
-                        'Halo Kak, saya sudah sampai di lokasi tujuan untuk pesanan ${o['code'] ?? ''} ya ✅',
-                      ),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          avatar: const Icon(Icons.bolt, size: 14, color: Colors.green),
-                          label: Text(tpl.$1, style: const TextStyle(fontSize: 11)),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => openCustomerWaMessage(
-                            (o['customerWa'] ?? '').toString(),
-                            tpl.$2,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
 
             // Tombol Navigasi Google Maps 1-Klik
             const SizedBox(height: 8),
