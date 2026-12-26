@@ -621,7 +621,13 @@ service cloud.firestore {
               'isOnline', 'lastLat', 'lastLng', 'lastSeenAt', 'fcmToken',
               'name', 'vehicleType', 'vehicleName', 'plate',
               'areaId', 'areaName', 'photoUrl', 'qrisImageUrl', 'updatedAt'
-            ]))
+            ])) ||
+          (isSelf(uid) &&
+            resource.data.status == 'ACTIVE' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'updatedAt']) &&
+            request.resource.data.balance is int &&
+            request.resource.data.balance < resource.data.balance &&
+            request.resource.data.balance >= resource.data.balance - 10000000)
         );
       allow delete: if isOperator();
     }
@@ -669,8 +675,13 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'serviceType', 'pickupAddress', 'dropoffAddress',
               'fare', 'commission', 'courierNet', 'shoppingTotal',
-              'note', 'payment', 'photos', 'items', 'updatedAt', 'completedAt'
-            ]))
+              'note', 'payment', 'photos', 'items', 'settled', 'updatedAt', 'completedAt'
+            ]) &&
+            (!('settled' in request.resource.data) ||
+              ('settled' in resource.data && request.resource.data.settled == resource.data.settled) ||
+              (request.resource.data.settled == true &&
+                request.resource.data.status == 'COMPLETED' &&
+                (!('settled' in resource.data) || resource.data.settled != true))))
         );
       allow delete: if isOperator();
     }
@@ -679,7 +690,13 @@ service cloud.firestore {
     match /ledger/{entryId} {
       allow read: if isAdmin() ||
         (isAuthenticated() && resource.data.courierId == request.auth.uid);
-      allow create: if isAdmin() && isValidLedgerEntry(request.resource.data);
+      allow create: if isValidLedgerEntry(request.resource.data) &&
+        (isAdmin() ||
+          (isActiveCourier() &&
+            request.resource.data.courierId == request.auth.uid &&
+            request.resource.data.type == 'COMMISSION' &&
+            request.resource.data.amount < 0 &&
+            request.resource.data.amount >= -10000000));
       allow update: if false;
       allow delete: if false;
     }

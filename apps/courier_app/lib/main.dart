@@ -2214,10 +2214,20 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
 
   Future<void> _markPaidAndComplete() async {
     setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
+      final db = FirebaseFirestore.instance;
       final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
       final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
-      final commission = (fare * 0.10).round();
+
+      // Baca persentase komisi dari settings/app (default 10%)
+      var commPct = 10.0;
+      try {
+        final sSnap = await db.collection('settings').doc('app').get();
+        final rawPct = sSnap.data()?['commissionPercent'];
+        if (rawPct is num && rawPct >= 0 && rawPct <= 100) commPct = rawPct.toDouble();
+      } catch (_) {}
+      final commission = ((fare * commPct) / 100).round();
 
       final payment = Map<String, dynamic>.from(widget.order['payment'] ?? {});
       payment['amount'] = fare + shopping;
@@ -2234,27 +2244,85 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
         payment['paidAt'] = Timestamp.now();
       }
 
-      await FirebaseFirestore.instance.collection('orders').doc(widget.orderId).update({
-        'serviceType': _serviceType,
-        'pickupAddress': _pickupCtrl.text.trim().isEmpty ? '-' : _pickupCtrl.text.trim(),
-        'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),
-        'fare': fare,
-        'shoppingTotal': shopping,
-        'commission': commission,
-        'courierNet': fare - commission,
-        'note': _noteCtrl.text.trim(),
-        'status': 'COMPLETED',
-        'payment': payment,
-        'completedAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
+      final payMethod = (payment['method'] ?? _selectedMethod).toString();
+      final qrisOwner = payment['qrisOwner']?.toString();
+      // Potong komisi otomatis jika Cash atau QRIS Pribadi Kurir (uang langsung diterima kurir)
+      final autoDeductCommission =
+          commission > 0 && (payMethod == 'CASH' || (payMethod == 'QRIS' && qrisOwner == 'COURIER'));
+      final code = (widget.order['code'] ?? '-').toString();
+
+      await db.runTransaction((tx) async {
+        final orderRef = db.collection('orders').doc(widget.orderId);
+        final courierRef = db.collection('couriers').doc(widget.uid);
+        final orderSnap = await tx.get(orderRef);
+        final alreadySettled = orderSnap.data()?['settled'] == true;
+
+        var markSettled = alreadySettled;
+        if (autoDeductCommission && !alreadySettled) {
+          final courierSnap = await tx.get(courierRef);
+          if (courierSnap.exists) {
+            final currentBal = ((courierSnap.data()?['balance'] ?? 0) as num).round();
+            final newBal = currentBal - commission;
+            final label = payMethod == 'QRIS' ? 'QRIS Kurir' : 'Cash';
+
+            tx.update(courierRef, {
+              'balance': newBal,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+            tx.set(db.collection('ledger').doc(), {
+              'courierId': widget.uid,
+              'type': 'COMMISSION',
+              'amount': -commission,
+              'balanceAfter': newBal,
+              'orderId': widget.orderId,
+              'note': 'Order $code ($label): potongan komisi otomatis Rp$commission',
+              'createdAt': FieldValue.serverTimestamp(),
+            });
+            markSettled = true;
+          }
+        }
+
+        tx.update(orderRef, {
+          'serviceType': _serviceType,
+          'pickupAddress': _pickupCtrl.text.trim().isEmpty ? '-' : _pickupCtrl.text.trim(),
+          'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),
+          'fare': fare,
+          'shoppingTotal': shopping,
+          'commission': commission,
+          'courierNet': fare - commission,
+          'note': _noteCtrl.text.trim(),
+          'status': 'COMPLETED',
+          'payment': payment,
+          if (markSettled) 'settled': true,
+          'completedAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       });
+
       await syncPublicTracking(
-        code: (widget.order['code'] ?? '').toString(),
+        code: code,
         status: 'COMPLETED',
         serviceType: _serviceType,
         areaName: (widget.order['areaName'] ?? 'Pulau Nunukan').toString(),
+        courierId: widget.uid,
         courierName: widget.courierName,
       );
+
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              autoDeductCommission
+                  ? 'Order selesai! Komisi Rp$commission otomatis terpotong dari saldo.'
+                  : 'Order selesai! Menunggu verifikasi QRIS Admin untuk masuk ke saldo.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('Gagal menyelesaikan order: $e')));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
