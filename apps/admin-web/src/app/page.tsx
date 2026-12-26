@@ -322,7 +322,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="border-t border-zinc-800/80 px-6 py-6 text-center text-xs text-zinc-300">
-        © {new Date().getFullYear()} GasTech • Kabupaten Nunukan • gastech.my.id
+        © {new Date().getFullYear()} GasTech • Kabupaten Nunukan • by Tech Solution
       </footer>
     </div>
   );
