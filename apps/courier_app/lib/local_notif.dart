@@ -1,8 +1,10 @@
+import 'dart:typed_data';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class LocalNotifService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
+  static final Int64List _urgentVibration = Int64List.fromList([0, 600, 250, 600, 250, 800]);
 
   static Future<void> init() async {
     if (_initialized) return;
@@ -14,13 +16,15 @@ class LocalNotifService {
         _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (androidPlugin != null) {
       await androidPlugin.createNotificationChannel(
-        const AndroidNotificationChannel(
-          'gastech_orders',
-          'Orderan Masuk GasTech',
-          description: 'Notifikasi suara & getar saat ada orderan baru masuk',
+        AndroidNotificationChannel(
+          'gastech_orders_urgent',
+          'Orderan Masuk GasTech (Prioritas)',
+          description: 'Notifikasi suara lantang & getar kuat saat ada orderan baru masuk',
           importance: Importance.max,
           playSound: true,
           enableVibration: true,
+          vibrationPattern: _urgentVibration,
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         ),
       );
       await androidPlugin.createNotificationChannel(
@@ -48,17 +52,20 @@ class LocalNotifService {
         orderCode.hashCode & 0x7fffffff,
         title,
         body,
-        const NotificationDetails(
+        NotificationDetails(
           android: AndroidNotificationDetails(
-            'gastech_orders',
-            'Orderan Masuk GasTech',
-            channelDescription: 'Notifikasi suara & getar saat ada orderan baru masuk',
+            'gastech_orders_urgent',
+            'Orderan Masuk GasTech (Prioritas)',
+            channelDescription: 'Notifikasi suara lantang & getar kuat saat ada orderan baru masuk',
             importance: Importance.max,
             priority: Priority.max,
             playSound: true,
             enableVibration: true,
+            vibrationPattern: _urgentVibration,
+            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             visibility: NotificationVisibility.public,
             category: AndroidNotificationCategory.call,
+            ticker: 'Orderan baru masuk GasTech!',
           ),
         ),
       );

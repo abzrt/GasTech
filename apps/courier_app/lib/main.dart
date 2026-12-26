@@ -62,6 +62,73 @@ String normalizeWa(String raw) {
   return p;
 }
 
+String formatRp(num value) {
+  final n = value.round();
+  final neg = n < 0;
+  final s = n.abs().toString().replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (m) => '${m[1]}.',
+      );
+  return '${neg ? '-' : ''}Rp$s';
+}
+
+Future<void> shareMyGpsToCustomerWa(
+  BuildContext context,
+  String waNumber,
+  String orderCode,
+  String courierName,
+) async {
+  final phone = normalizeWa(waNumber);
+  if (phone.isEmpty) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final enabled = await Geolocator.isLocationServiceEnabled();
+    if (!enabled) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('GPS belum aktif. Nyalakan GPS terlebih dahulu.')),
+      );
+      return;
+    }
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Izin lokasi dibutuhkan untuk membagikan titik GPS.')),
+      );
+      return;
+    }
+    Position? pos;
+    try {
+      pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      pos = await Geolocator.getLastKnownPosition();
+    }
+    if (pos == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Lokasi GPS belum terbaca. Coba beberapa detik lagi.')),
+      );
+      return;
+    }
+    final lat = pos.latitude.toStringAsFixed(6);
+    final lng = pos.longitude.toStringAsFixed(6);
+    final msg =
+        'Halo Kak, ini posisi saya ($courierName • GasTech $orderCode) saat ini:\n'
+        'https://maps.google.com/?q=$lat,$lng';
+    await openCustomerWaMessage(phone, msg);
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Gagal mengambil posisi GPS saat ini.')),
+    );
+  }
+}
+
 Future<void> openCustomerWa(String waNumber, String orderCode, String courierName) async {
   final phone = normalizeWa(waNumber);
   if (phone.isEmpty) return;
@@ -389,6 +456,10 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _settingsStream;
   int _tabIndex = 0;
   StreamSubscription<Position>? _gpsSub;
+  StreamSubscription<ServiceStatus>? _gpsServiceSub;
+  Timer? _netTimer;
+  bool _gpsEnabled = true;
+  bool _hasInternet = true;
   final Set<String> _alertedOrderIds = {};
   final Set<String> _alertedBroadcastIds = {};
   Set<String> _readBroadcastIds = {};
@@ -422,10 +493,36 @@ class _HomeScreenState extends State<HomeScreen> {
         .snapshots();
     _settingsStream = FirebaseFirestore.instance.collection('settings').doc('app').snapshots();
     _loadReadBroadcasts();
+    _initDeviceHealthMonitors();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestAllEssentialPermissions();
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
     });
+  }
+
+  Future<void> _checkInternet() async {
+    try {
+      final res = await InternetAddress.lookup('dns.google')
+          .timeout(const Duration(seconds: 4));
+      final ok = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
+      if (mounted && ok != _hasInternet) setState(() => _hasInternet = ok);
+    } catch (_) {
+      if (mounted && _hasInternet) setState(() => _hasInternet = false);
+    }
+  }
+
+  void _initDeviceHealthMonitors() {
+    Geolocator.isLocationServiceEnabled().then((enabled) {
+      if (mounted && enabled != _gpsEnabled) setState(() => _gpsEnabled = enabled);
+    }).catchError((_) {});
+    try {
+      _gpsServiceSub = Geolocator.getServiceStatusStream().listen((status) {
+        final enabled = status == ServiceStatus.enabled;
+        if (mounted && enabled != _gpsEnabled) setState(() => _gpsEnabled = enabled);
+      });
+    } catch (_) {}
+    _checkInternet();
+    _netTimer = Timer.periodic(const Duration(seconds: 25), (_) => _checkInternet());
   }
 
   Future<void> _showExitDialog() async {
@@ -574,6 +671,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _gpsSub?.cancel();
+    _gpsServiceSub?.cancel();
+    _netTimer?.cancel();
     super.dispose();
   }
 
@@ -908,7 +1007,72 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              body: bodyWidget,
+              body: Column(
+                children: [
+                  if (!_hasInternet)
+                    Container(
+                      width: double.infinity,
+                      color: Colors.red.shade900,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.wifi_off, color: Colors.white, size: 16),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Koneksi internet terputus — memeriksa sinyal...',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (!_gpsEnabled)
+                    Container(
+                      width: double.infinity,
+                      color: Colors.orange.shade900,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.location_off, color: Colors.white, size: 16),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'GPS mati! Nyalakan agar lokasi terbaca di peta.',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Geolocator.openLocationSettings(),
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              'Nyalakan',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Expanded(child: bodyWidget),
+                ],
+              ),
               bottomNavigationBar: BottomNavigationBar(
                 type: BottomNavigationBarType.fixed,
                 currentIndex: _tabIndex,
@@ -1626,7 +1790,10 @@ class _OrderListTab extends StatefulWidget {
 
 class _OrderListTabState extends State<_OrderListTab> {
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _ordersStream;
+  final _searchCtrl = TextEditingController();
   String _filter = 'ALL';
+  String _period = 'ALL';
+  String _query = '';
 
   @override
   void initState() {
@@ -1635,8 +1802,26 @@ class _OrderListTabState extends State<_OrderListTab> {
         .collection('orders')
         .where('courierId', isEqualTo: widget.uid)
         .orderBy('createdAt', descending: true)
-        .limit(50)
+        .limit(80)
         .snapshots();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _periodChip(String key, String label) {
+    final active = _period == key;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11)),
+      selected: active,
+      selectedColor: GasTechColors.black,
+      labelStyle: TextStyle(color: active ? Colors.white : null, fontWeight: FontWeight.w600),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _period = key),
+    );
   }
 
   @override
@@ -1645,13 +1830,46 @@ class _OrderListTabState extends State<_OrderListTab> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
+          child: Column(
             children: [
-              _chip('ALL', 'Semua'),
-              const SizedBox(width: 8),
-              _chip('ACTIVE', 'Aktif'),
-              const SizedBox(width: 8),
-              _chip('COMPLETED', 'Selesai'),
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'Cari kode order (GT-...) atau nama pelanggan',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _chip('ALL', 'Semua'),
+                    const SizedBox(width: 6),
+                    _chip('ACTIVE', 'Aktif'),
+                    const SizedBox(width: 6),
+                    _chip('COMPLETED', 'Selesai'),
+                    const SizedBox(width: 10),
+                    _periodChip('ALL', 'Semua Waktu'),
+                    const SizedBox(width: 6),
+                    _periodChip('TODAY', 'Hari Ini'),
+                    const SizedBox(width: 6),
+                    _periodChip('WEEK', 'Minggu Ini'),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -1663,10 +1881,32 @@ class _OrderListTabState extends State<_OrderListTab> {
                 return const Center(child: CircularProgressIndicator());
               }
               final all = snap.data?.docs ?? [];
+              final now = DateTime.now();
+              final startToday = DateTime(now.year, now.month, now.day);
+              final startWeek = startToday.subtract(Duration(days: now.weekday - 1));
+
               final docs = all.where((d) {
-                final st = d.data()['status'];
-                if (_filter == 'COMPLETED') return st == 'COMPLETED';
-                if (_filter == 'ACTIVE') return st != 'COMPLETED' && st != 'CANCELLED';
+                final data = d.data();
+                final st = data['status'];
+                if (_filter == 'COMPLETED' && st != 'COMPLETED') return false;
+                if (_filter == 'ACTIVE' && (st == 'COMPLETED' || st == 'CANCELLED')) return false;
+
+                if (_period != 'ALL') {
+                  final ts = (data['completedAt'] ?? data['createdAt']) as Timestamp?;
+                  if (ts == null) return false;
+                  final dt = ts.toDate();
+                  if (_period == 'TODAY' && dt.isBefore(startToday)) return false;
+                  if (_period == 'WEEK' && dt.isBefore(startWeek)) return false;
+                }
+
+                if (_query.isNotEmpty) {
+                  final code = (data['code'] ?? '').toString().toLowerCase();
+                  final cust = (data['customerName'] ?? '').toString().toLowerCase();
+                  final wa = (data['customerWa'] ?? '').toString().toLowerCase();
+                  if (!code.contains(_query) && !cust.contains(_query) && !wa.contains(_query)) {
+                    return false;
+                  }
+                }
                 return true;
               }).toList();
 
@@ -2052,7 +2292,7 @@ class _WalletTabState extends State<_WalletTab> {
 
             var dayCnt = 0, dayNet = 0;
             var weekCnt = 0, weekNet = 0;
-            var monthCnt = 0, monthNet = 0;
+            var monthCnt = 0, monthNet = 0, monthGross = 0, monthComm = 0;
 
             for (final d in oSnap.data?.docs ?? []) {
               final od = d.data();
@@ -2060,10 +2300,14 @@ class _WalletTabState extends State<_WalletTab> {
               final ts = (od['completedAt'] ?? od['createdAt']) as Timestamp?;
               if (ts == null) continue;
               final dt = ts.toDate();
-              final net = ((od['courierNet'] ?? od['fare'] ?? 0) as num).round();
+              final fare = ((od['fare'] ?? 0) as num).round();
+              final comm = ((od['commission'] ?? 0) as num).round();
+              final net = ((od['courierNet'] ?? (fare - comm)) as num).round();
               if (!dt.isBefore(startMonth)) {
                 monthCnt++;
                 monthNet += net;
+                monthGross += fare;
+                monthComm += comm;
               }
               if (!dt.isBefore(startWeek)) {
                 weekCnt++;
@@ -2087,7 +2331,7 @@ class _WalletTabState extends State<_WalletTab> {
                         Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 4),
                         Text(
-                          'Rp$net',
+                          formatRp(net),
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -2108,7 +2352,7 @@ class _WalletTabState extends State<_WalletTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Ringkasan Pendapatan',
+                      'Ringkasan Pendapatan Bersih',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 10),
@@ -2120,6 +2364,31 @@ class _WalletTabState extends State<_WalletTab> {
                         const SizedBox(width: 8),
                         statTile('Bulan Ini', monthCnt, monthNet),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Kotor Bulan Ini: ${formatRp(monthGross)}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            'Komisi: -${formatRp(monthComm)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: GasTechColors.red,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -2749,6 +3018,16 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   onPressed: () => callCustomer((o['customerWa'] ?? '').toString()),
                   icon: const Icon(Icons.phone, size: 16),
                   label: const Text('Telepon'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => shareMyGpsToCustomerWa(
+                    context,
+                    (o['customerWa'] ?? '').toString(),
+                    (o['code'] ?? '').toString(),
+                    widget.courierName,
+                  ),
+                  icon: const Icon(Icons.my_location, size: 16, color: Colors.blue),
+                  label: const Text('Kirim Lokasi'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _uploadingPhoto ? null : _uploadProofPhoto,
