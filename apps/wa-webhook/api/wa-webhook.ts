@@ -43,7 +43,7 @@ interface ServiceChoice {
 
 const SERVICE_CHOICES: ServiceChoice[] = [
   { key: '1', label: 'Ojek Motor', serviceType: 'RIDE', vehicleType: 'MOTOR' },
-  { key: '2', label: 'Antar Mobil', serviceType: 'RIDE', vehicleType: 'CAR' },
+  { key: '2', label: 'Antar Jemput (Mobil)', serviceType: 'RIDE', vehicleType: 'CAR' },
   { key: '3', label: 'Kirim Barang', serviceType: 'SEND', vehicleType: 'MOTOR' },
   { key: '4', label: 'Jastip / Titip Beli', serviceType: 'SHOP', vehicleType: 'MOTOR' },
   { key: '5', label: 'Carteran / Antar Jemput Sekolah', serviceType: 'CHARTER', vehicleType: 'MOTOR' },
@@ -57,7 +57,7 @@ function buildWelcomeMenuText(timeoutMin: number): string {
     `Layanan kurir & ojek online cepat dan terpercaya di Nunukan.\n\n` +
     `Silakan pilih jenis layanan yang Kakak butuhkan dengan membalas *angka (1–5)*:\n\n` +
     `1️⃣ *Ojek Motor* — Antar jemput penumpang cepat\n` +
-    `2️⃣ *Antar Mobil* — Antar penumpang lebih nyaman\n` +
+    `2️⃣ *Antar Jemput (Mobil)* — Antar penumpang lebih nyaman\n` +
     `3️⃣ *Kirim Barang* — Kirim paket, makanan & dokumen\n` +
     `4️⃣ *Jastip / Titip Beli* — Titip belanja makanan/kebutuhan\n` +
     `5️⃣ *Carteran / Antar Jemput Sekolah* — Langganan & carteran\n\n` +

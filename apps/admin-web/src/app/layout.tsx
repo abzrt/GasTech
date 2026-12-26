@@ -20,7 +20,7 @@ const spaceGrotesk = Space_Grotesk({
 const SITE_URL = 'https://gastech.my.id';
 const DEFAULT_TITLE = 'GasTech • Kurir Online & Jastip Kabupaten Nunukan';
 const DEFAULT_DESC =
-  'Layanan kurir online, ojek motor, antar mobil, carteran anak sekolah, kirim barang, dan jastip di Kabupaten Nunukan. Pesan via WhatsApp, lacak realtime di gastech.my.id.';
+  'Layanan kurir online, ojek motor, antar jemput (mobil), carteran anak sekolah, kirim barang, dan jastip di Kabupaten Nunukan. Pesan via WhatsApp, lacak realtime di gastech.my.id.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

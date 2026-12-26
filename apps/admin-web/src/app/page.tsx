@@ -132,7 +132,7 @@ export default function LandingPage() {
               className="min-h-[44px] w-full rounded-xl border border-zinc-700 bg-zinc-950 py-2 pl-10 pr-3.5 text-xs font-semibold text-white outline-none focus:border-[#d32f2f]"
             >
               <option value="Ojek Motor">Ojek Motor</option>
-              <option value="Antar Mobil">Antar Mobil</option>
+              <option value="Antar Jemput (Mobil)">Antar Jemput (Mobil)</option>
               <option value="Kirim Barang">Kirim Barang</option>
               <option value="Jastip / Titip Beli">Jastip / Titip Beli</option>
               <option value="Carteran / Antar Jemput Anak Sekolah">Carteran / Antar Jemput Sekolah</option>
@@ -197,7 +197,7 @@ export default function LandingPage() {
             />
             <ServiceCard
               icon={<Car className="h-6 w-6 text-[#d32f2f]" />}
-              title="Antar Mobil"
+              title="Antar Jemput (Mobil)"
               desc="Nyaman untuk keluarga atau rombongan dengan tarif sesuai kesepakatan."
             />
             <ServiceCard
@@ -230,7 +230,7 @@ export default function LandingPage() {
           </div>
           <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
             <div className="text-xs font-semibold uppercase text-zinc-400">
-              Antar Mobil &amp; Carteran Sekolah
+              Antar Jemput (Mobil) &amp; Carteran Sekolah
             </div>
             <div className="mt-2 text-2xl font-extrabold text-white">Sesuai Kesepakatan</div>
             <p className="mt-1 text-xs text-zinc-400">Harian, mingguan, atau langganan bulanan</p>
