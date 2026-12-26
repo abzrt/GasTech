@@ -95,16 +95,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Deteksi format Fonnte vs AutoResponder WA
     isFonntePayload = !body.query && typeof body.sender === 'string';
-    const isGroup = isFonntePayload
-      ? String(body.sender ?? '').includes('@g.us') || Boolean(body.member)
-      : Boolean(q.isGroup);
     const senderRaw = String(isFonntePayload ? body.sender ?? '' : q.sender ?? '').trim();
+    const isGroup = isFonntePayload
+      ? senderRaw.includes('@g.us') || senderRaw.includes('-') || body.isgroup === true
+      : Boolean(q.isGroup);
     const senderName = String(
       isFonntePayload ? body.name ?? body.pushname ?? '' : q.sender ?? '',
     ).trim();
     const message = String(
       isFonntePayload ? body.message ?? body.text ?? '' : q.message ?? '',
     ).trim();
+
+    console.log('WA Webhook incoming:', {
+      source: isFonntePayload ? 'fonnte' : 'autoresponder',
+      isGroup,
+      senderRaw,
+      msgLen: message.length,
+    });
 
     // Abaikan pesan grup atau pesan kosong
     if (isGroup || !senderRaw || !message) {
