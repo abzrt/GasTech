@@ -255,14 +255,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
 
     if (activeDoc) {
-      const existingCode = String(activeDoc.data()?.code ?? '');
-      const existingReply =
-        `Silakan ditunggu ya Kak 🙏\n` +
-        `Pesanan Kakak (*${existingCode}*) sedang kami proses dan kurir yang ready akan segera menghubungi Kakak.\n\n` +
-        `🌐 Atau cek status pesanan via web di:\n` +
-        `https://gastech.my.id/track?code=${existingCode}`;
-      if (isFonntePayload) await sendViaFonnte(customerWa, existingReply);
-      return res.status(200).json({ replies: [{ message: existingReply }] });
+      // Hemat kuota Fonnte: diamkan chat basa-basi (ok, makasih, dll.) saat order masih aktif.
+      // Customer tetap bisa cek status kapan saja dengan mengetik "CEK GT-xxxx".
+      return res.status(200).json({ replies: [] });
     }
 
     // Ambil pengaturan (termasuk durasi timeout sesi chat)
@@ -273,12 +268,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? Math.round(rawTimeoutMin)
         : DEFAULT_SESSION_TIMEOUT_MIN;
 
-    // Baca sesi chat terakhir pelanggan (untuk timeout & pembatalan jadwal tutup sesi)
+    // Baca sesi chat terakhir pelanggan (tutup sesi secara diam-diam tanpa habiskan kuota)
     const sessionRef = db.collection('waSessions').doc(customerWa);
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.exists ? (sessionSnap.data() ?? {}) : null;
     const prevScheduledId = String(sessionData?.scheduledCloseId ?? '').trim();
     const prevExpiresAtMs = Number(sessionData?.expiresAtMs ?? 0);
+    const hasActiveMenuSession =
+      sessionData?.state === 'AWAITING_SERVICE' && prevExpiresAtMs > 0 && Date.now() <= prevExpiresAtMs;
     const isSessionExpired =
       sessionData?.state === 'AWAITING_SERVICE' && prevExpiresAtMs > 0 && Date.now() > prevExpiresAtMs;
 
@@ -286,26 +283,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const selectedService = detectServiceChoice(message);
     const isNumericOnlyChoice = /^[1-5](?:[\.\-\)\:,])?$/.test(message.trim());
 
-    // Jika belum memilih layanan, ATAU membalas angka pendek setelah sesi sebelumnya kedaluwarsa -> buka sesi baru + jadwalkan auto-close
+    // Anti-spam menu (hemat kuota): jika menu baru dikirim (< 5 menit) dan customer kirim pesan selain 1-5 lagi, jangan kirim menu berulang
+    if (!selectedService && hasActiveMenuSession) {
+      return res.status(200).json({ replies: [] });
+    }
+
+    // Jika belum memilih layanan, ATAU membalas angka pendek setelah sesi sebelumnya kedaluwarsa -> kirim menu baru (tutup sesi diam-diam di DB)
     if (!selectedService || (isNumericOnlyChoice && isSessionExpired)) {
       if (isFonntePayload && prevScheduledId && !isSessionExpired) {
         await cancelFonnteMessage(prevScheduledId);
       }
 
-      const menuText = isSessionExpired && isNumericOnlyChoice
-        ? `⏳ Sesi sebelumnya sudah berakhir ya Kak. Silakan pilih ulang layanan di bawah ini:\n\n` +
-          buildWelcomeMenuText(sessionTimeoutMin)
-        : buildWelcomeMenuText(sessionTimeoutMin);
+      const menuText =
+        isSessionExpired && isNumericOnlyChoice
+          ? `⏳ Sesi sebelumnya sudah berakhir ya Kak. Silakan pilih ulang layanan di bawah ini:\n\n` +
+            buildWelcomeMenuText(sessionTimeoutMin)
+          : buildWelcomeMenuText(sessionTimeoutMin);
 
-      let scheduledCloseId: string | null = null;
       if (isFonntePayload) {
         await sendViaFonnte(customerWa, menuText);
-        const closeUnixSec = Math.floor(Date.now() / 1000) + sessionTimeoutMin * 60;
-        scheduledCloseId = await sendViaFonnte(
-          customerWa,
-          buildSessionClosedText(sessionTimeoutMin),
-          closeUnixSec,
-        );
       }
 
       await sessionRef
@@ -313,7 +309,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           {
             customerWa,
             state: 'AWAITING_SERVICE',
-            scheduledCloseId: scheduledCloseId ?? null,
+            scheduledCloseId: null,
             expiresAtMs: Date.now() + sessionTimeoutMin * 60 * 1000,
             updatedAt: FieldValue.serverTimestamp(),
           },
