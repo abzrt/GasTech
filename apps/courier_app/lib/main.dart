@@ -267,6 +267,32 @@ const _nextActionLabel = {
   'ON_TRIP': 'Sampai di Tujuan',
 };
 
+String statusLabelFor(String status, String serviceType) {
+  if (serviceType == 'SHOP') {
+    if (status == 'ACCEPTED') return 'Menuju Toko';
+    if (status == 'AT_PICKUP') return 'Di Toko / Belanja';
+    if (status == 'ON_TRIP') return 'Menuju Pelanggan';
+  } else if (serviceType == 'SEND') {
+    if (status == 'ACCEPTED') return 'Menuju Pengirim';
+    if (status == 'AT_PICKUP') return 'Ambil Barang';
+    if (status == 'ON_TRIP') return 'Mengantar Barang';
+  }
+  return _statusLabel[status] ?? status;
+}
+
+String nextActionLabelFor(String status, String serviceType) {
+  if (serviceType == 'SHOP') {
+    if (status == 'ACCEPTED') return 'Sudah di Toko / Belanja';
+    if (status == 'AT_PICKUP') return 'Selesai Belanja & Antar';
+    if (status == 'ON_TRIP') return 'Sampai di Tujuan';
+  } else if (serviceType == 'SEND') {
+    if (status == 'ACCEPTED') return 'Tiba di Pengirim / Ambil Barang';
+    if (status == 'AT_PICKUP') return 'Mulai Antar Barang';
+    if (status == 'ON_TRIP') return 'Sampai di Tujuan';
+  }
+  return _nextActionLabel[status] ?? 'Lanjutkan';
+}
+
 class GasTechCourierApp extends StatelessWidget {
   const GasTechCourierApp({super.key});
 
@@ -3016,7 +3042,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                 ),
                 Chip(
                   label: Text(
-                    _statusLabel[status] ?? status,
+                    statusLabelFor(status, _serviceType),
                     style: const TextStyle(color: Colors.white, fontSize: 11),
                   ),
                   backgroundColor: GasTechColors.black,
@@ -3120,7 +3146,14 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                       (o['pickupAddress'] ?? '').toString(),
                     ),
                     icon: const Icon(Icons.navigation, size: 16, color: GasTechColors.red),
-                    label: const Text('Rute Jemput', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      _serviceType == 'SHOP'
+                          ? 'Rute Toko'
+                          : _serviceType == 'SEND'
+                              ? 'Rute Pengirim'
+                              : 'Rute Jemput',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -3132,7 +3165,14 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                       (o['dropoffAddress'] ?? '').toString(),
                     ),
                     icon: const Icon(Icons.flag, size: 16, color: GasTechColors.red),
-                    label: const Text('Rute Tujuan', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      _serviceType == 'SHOP'
+                          ? 'Rute Antar'
+                          : _serviceType == 'SEND'
+                              ? 'Rute Penerima'
+                              : 'Rute Tujuan',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
               ],
@@ -3423,7 +3463,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
             else if (nextStatus != null)
               ElevatedButton(
                 onPressed: _busy ? null : () => _advanceStatus(nextStatus),
-                child: Text(_nextActionLabel[status] ?? 'Lanjutkan'),
+                child: Text(nextActionLabelFor(status, _serviceType)),
               )
             else if (status == 'ARRIVED') ...[
               if (!isPaid) ...[
