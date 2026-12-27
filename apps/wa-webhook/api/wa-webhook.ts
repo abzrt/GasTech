@@ -364,6 +364,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let senderRaw = '';
     let senderName = '';
     let message = '';
+    let incomingLocationUrl = '';
 
     if (isMetaPayload) {
       const entries = Array.isArray(body.entry) ? (body.entry as Array<Record<string, unknown>>) : [];
@@ -397,6 +398,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (msgType === 'text') {
         const t = (msg.text ?? {}) as Record<string, unknown>;
         message = String(t.body ?? '').trim();
+      } else if (msgType === 'location') {
+        const loc = (msg.location ?? {}) as Record<string, unknown>;
+        const lat = loc.latitude;
+        const lng = loc.longitude;
+        const locName = String(loc.name ?? loc.address ?? '').trim();
+        if (lat != null && lng != null) {
+          incomingLocationUrl = `https://maps.google.com/?q=${lat},${lng}`;
+          message = locName
+            ? `📍 Share Lokasi: ${locName}`
+            : `📍 Share Lokasi (${lat}, ${lng})`;
+        }
       } else if (msgType === 'interactive') {
         const inter = (msg.interactive ?? {}) as Record<string, unknown>;
         const listReply = (inter.list_reply ?? {}) as Record<string, unknown>;
@@ -531,8 +543,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
 
     if (activeDoc) {
-      // Hemat kuota Fonnte: diamkan chat basa-basi (ok, makasih, dll.) saat order masih aktif.
-      // Customer tetap bisa cek status kapan saja dengan mengetik "CEK GT-xxxx".
+      // Chat Relay: jika order sudah punya kurir, teruskan pesan / Share Lokasi customer realtime ke APK Kurir!
+      const activeData = activeDoc.data() ?? {};
+      if (activeData.courierId) {
+        const custLabel = String(activeData.customerName ?? senderName ?? 'Pelanggan');
+        await activeDoc.ref.collection('chatMessages').add({
+          sender: 'CUSTOMER',
+          senderName: custLabel,
+          text: message.slice(0, 1500),
+          ...(incomingLocationUrl ? { locationUrl: incomingLocationUrl } : {}),
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        await activeDoc.ref
+          .update({
+            lastCustomerMsg: message.slice(0, 200),
+            lastCustomerMsgAt: FieldValue.serverTimestamp(),
+            courierUnreadChat: FieldValue.increment(1),
+            updatedAt: FieldValue.serverTimestamp(),
+          })
+          .catch(() => {});
+      }
       return res.status(200).json({ replies: [] });
     }
 

@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 function initFirebase() {
   if (getApps().length === 0) {
@@ -309,7 +309,92 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     message?: string;
     delay?: string;
     imageUrl?: string;
+    locationUrl?: string;
   };
+
+  // Mode khusus 0: Chat Relay (Kurir / Admin kirim pesan dari APK/Web -> diteruskan via Bot Resmi ke WA Customer)
+  if (body.action === 'order-chat' && body.orderId) {
+    try {
+      const text = String(body.message ?? '').trim();
+      const locationUrl = String(body.locationUrl ?? '').trim();
+      if (!text && !locationUrl) {
+        return res.status(400).json({ ok: false, error: 'Pesan tidak boleh kosong.' });
+      }
+      const { db } = initFirebase();
+      const orderRef = db.collection('orders').doc(String(body.orderId));
+      const orderSnap = await orderRef.get();
+      if (!orderSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+      }
+      const o = orderSnap.data() ?? {};
+      if (caller.role === 'COURIER' && String(o.courierId ?? '') !== caller.uid) {
+        return res.status(403).json({ ok: false, error: 'Order bukan milik kurir ini.' });
+      }
+      const customerWa = normalizeWa(String(o.customerWa ?? ''));
+      if (customerWa.length < 9) {
+        return res.status(400).json({ ok: false, error: 'Nomor WA pelanggan tidak valid.' });
+      }
+
+      const code = String(o.code ?? '-');
+      const senderLabel =
+        caller.role === 'ADMIN'
+          ? 'Admin GasTech'
+          : String(o.courierName ?? 'Kurir GasTech');
+      const prefix =
+        caller.role === 'ADMIN'
+          ? `🛡️ *Admin GasTech (${code}):*`
+          : `🛵 *Kurir ${senderLabel} (${code}):*`;
+      const waText = locationUrl
+        ? `${prefix}\n${text || 'Berikut lokasi saya saat ini:'}\n${locationUrl}`
+        : `${prefix}\n${text}`;
+
+      let sendOk = false;
+      let sendData: Record<string, unknown> = {};
+      if (metaCfg.enabled) {
+        const metaRes = await sendMetaCloudMessage({
+          token: metaCfg.token,
+          phoneNumberId: metaCfg.phoneNumberId,
+          target: customerWa,
+          message: waText,
+        });
+        sendOk = metaRes.ok;
+        sendData = metaRes.data;
+      } else {
+        const fonnteRes = await sendFonnteMessage({
+          token: fonnteToken,
+          target: customerWa,
+          message: waText,
+        });
+        sendOk = fonnteRes.ok;
+        sendData = fonnteRes.data;
+      }
+
+      if (!sendOk) {
+        return res.status(502).json({ ok: false, error: 'Gagal meneruskan pesan ke WA pelanggan', data: sendData });
+      }
+
+      await orderRef.collection('chatMessages').add({
+        sender: caller.role === 'ADMIN' ? 'ADMIN' : 'COURIER',
+        senderName: senderLabel,
+        text: (text || '📍 Lokasi saya dibagikan').slice(0, 1500),
+        ...(locationUrl ? { locationUrl } : {}),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      await orderRef
+        .update({
+          courierUnreadChat: 0,
+          updatedAt: FieldValue.serverTimestamp(),
+        })
+        .catch(() => {});
+
+      return res.status(200).json({ ok: true, data: sendData });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengirim chat relay',
+      });
+    }
+  }
 
   // Mode khusus 1: Kurir menerima order (ACCEPTED) -> kirim info nama kurir, kendaraan & link tracking
   if (body.action === 'order-accepted' && body.orderId) {
@@ -354,9 +439,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ``,
         `• Kurir: *${courierName}*`,
         `• Kendaraan: ${vehicleDesc}`,
-        ...(courierPhone ? [`• WA Kurir: ${courierPhone}`] : []),
         ``,
-        `Kurir sedang bersiap menghubungi Kakak lewat WhatsApp ya. 🙏`,
+        `💬 Kakak bisa langsung balas pesan di chat WhatsApp ini (termasuk kirim *Share Lokasi*) — pesan Kakak otomatis diteruskan ke kurir kami! 🙏`,
         `📍 Lacak posisi kurir realtime:`,
         `https://gastech.my.id/track?code=${code}`,
       ];

@@ -1159,11 +1159,9 @@ export default function OrdersPage() {
                   ``,
                   `• Layanan: *${SERVICE_LABEL[o.serviceType]}* (${o.vehicleType === 'CAR' ? 'Mobil' : 'Motor'})`,
                   `• Pelanggan: *${o.customerName}*`,
-                  `• No. WA Customer: ${o.customerWa}`,
                   ...(o.note ? [`• Detail Pesanan: ${o.note}`] : []),
                   ``,
-                  `Silakan langsung chat customer lewat link WA ini untuk konfirmasi jemput & tujuan:`,
-                  customerWaLink,
+                  `Silakan buka *APK GasTech Kurir* untuk menerima order dan chat pelanggan langsung dari dalam aplikasi!`,
                 ].join('\n');
 
                 return (

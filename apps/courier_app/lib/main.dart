@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'chat_screen.dart';
 import 'local_notif.dart';
 import 'notifications_screen.dart';
+import 'order_chat_screen.dart';
 import 'permissions_helper.dart';
 import 'profile_tab.dart';
 import 'promo_tab.dart';
@@ -61,6 +62,12 @@ String normalizeWa(String raw) {
     p = '62$p';
   }
   return p;
+}
+
+String maskWa(String raw) {
+  final p = normalizeWa(raw);
+  if (p.length <= 6) return '••••••';
+  return '${p.substring(0, 5)}••••${p.substring(p.length - 2)}';
 }
 
 String formatRp(num value) {
@@ -1748,7 +1755,7 @@ class _OrdersTab extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                        'Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
+                                        'Pelanggan: ${o['customerName'] ?? '-'} (${maskWa((o['customerWa'] ?? '').toString())})'),
                                     if ((o['note'] ?? '').toString().isNotEmpty) ...[
                                       const SizedBox(height: 4),
                                       Text(
@@ -1765,7 +1772,7 @@ class _OrdersTab extends StatelessWidget {
                                     const SizedBox(height: 10),
                                     ElevatedButton(
                                       onPressed: () => _claimOrder(context, doc.id, o),
-                                      child: const Text('TERIMA ORDER & HUBUNGI WA'),
+                                      child: const Text('TERIMA ORDER'),
                                     ),
                                   ],
                                 ),
@@ -2026,7 +2033,8 @@ class _OrderListTabState extends State<_OrderListTab> {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})',
+                          Text(
+                              'Pelanggan: ${o['customerName'] ?? '-'} (${maskWa((o['customerWa'] ?? '').toString())})',
                               style: const TextStyle(fontSize: 13)),
                           Text('Jemput: ${o['pickupAddress'] ?? '-'}',
                               style: const TextStyle(fontSize: 12)),
@@ -2068,26 +2076,24 @@ class _OrderListTabState extends State<_OrderListTab> {
                                 'Rp$amount (${isPaid ? 'LUNAS ${payment['method'] ?? ''}' : 'Belum Bayar'})',
                                 style: const TextStyle(fontWeight: FontWeight.bold),
                               ),
-                              if ((o['customerWa'] ?? '').toString().isNotEmpty)
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TextButton.icon(
-                                      onPressed: () => sendDigitalReceiptWa(o, widget.courierName),
-                                      icon: const Icon(Icons.receipt_long, size: 15, color: GasTechColors.red),
-                                      label: const Text('Nota', style: TextStyle(color: GasTechColors.red, fontSize: 12)),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () => openCustomerWa(
-                                        o['customerWa'].toString(),
-                                        (o['code'] ?? '').toString(),
-                                        widget.courierName,
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => OrderChatScreen(
+                                        orderId: docs[i].id,
+                                        orderCode: (o['code'] ?? '-').toString(),
+                                        customerName: (o['customerName'] ?? 'Pelanggan').toString(),
+                                        courierName: widget.courierName,
                                       ),
-                                      icon: const Icon(Icons.chat, size: 15, color: Colors.green),
-                                      label: const Text('WA', style: TextStyle(color: Colors.green, fontSize: 12)),
                                     ),
-                                  ],
-                                ),
+                                  );
+                                },
+                                icon: const Icon(Icons.forum, size: 15, color: Colors.green),
+                                label: const Text('Lihat Chat',
+                                    style: TextStyle(color: Colors.green, fontSize: 12)),
+                              ),
                             ],
                           ),
                         ],
@@ -3071,7 +3077,9 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
               ],
             ),
             const SizedBox(height: 6),
-            Text('Pelanggan: ${o['customerName'] ?? '-'} (${o['customerWa'] ?? '-'})'),
+            Text(
+              'Pelanggan: ${o['customerName'] ?? '-'} (${maskWa((o['customerWa'] ?? '').toString())})',
+            ),
             if ((o['charterSchedule'] ?? '').toString().isNotEmpty ||
                 (o['charterDuration'] ?? '').toString().isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -3110,38 +3118,38 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
             ],
             const SizedBox(height: 8),
 
-            // Tombol WA + Custom Order + Foto Bukti
+            // Tombol Chat Relay Pelanggan (Privasi Terjaga) + Custom Order + Foto Bukti
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.green.shade600,
-                    side: BorderSide(color: Colors.green.shade600),
-                  ),
-                  onPressed: () => openCustomerWa(
-                    (o['customerWa'] ?? '').toString(),
-                    (o['code'] ?? '').toString(),
-                    widget.courierName,
-                  ),
-                  icon: const Icon(Icons.chat, size: 16),
-                  label: const Text('Chat WA'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => callCustomer((o['customerWa'] ?? '').toString()),
-                  icon: const Icon(Icons.phone, size: 16),
-                  label: const Text('Telepon'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => shareMyGpsToCustomerWa(
-                    context,
-                    (o['customerWa'] ?? '').toString(),
-                    (o['code'] ?? '').toString(),
-                    widget.courierName,
-                  ),
-                  icon: const Icon(Icons.my_location, size: 16, color: Colors.blue),
-                  label: const Text('Kirim Lokasi'),
+                Builder(
+                  builder: (_) {
+                    final unread = ((o['courierUnreadChat'] ?? 0) as num).round();
+                    return ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade700,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => OrderChatScreen(
+                              orderId: widget.orderId,
+                              orderCode: (o['code'] ?? '-').toString(),
+                              customerName: (o['customerName'] ?? 'Pelanggan').toString(),
+                              courierName: widget.courierName,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.forum, size: 16),
+                      label: Text(unread > 0 ? 'Chat Pelanggan ($unread baru)' : 'Chat Pelanggan'),
+                    );
+                  },
                 ),
                 if (_serviceType == 'SEND' || _serviceType == 'SHOP')
                   OutlinedButton.icon(

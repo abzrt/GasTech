@@ -387,7 +387,9 @@ service cloud.firestore {
           (data.items is list && data.items.size() <= 100)) &&
         (!('payment' in data) || data.payment == null ||
           (data.payment is map && data.payment.size() <= 20) ||
-          isValidString(data.payment, 1, 40));
+          isValidString(data.payment, 1, 40)) &&
+        (!('courierUnreadChat' in data) || data.courierUnreadChat == null ||
+          (data.courierUnreadChat is int && data.courierUnreadChat >= 0));
     }
 
     function isValidLedgerEntry(data) {
@@ -675,7 +677,7 @@ service cloud.firestore {
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'serviceType', 'pickupAddress', 'dropoffAddress',
               'fare', 'commission', 'courierNet', 'shoppingTotal',
-              'note', 'payment', 'photos', 'items', 'settled', 'updatedAt', 'completedAt'
+              'note', 'payment', 'photos', 'items', 'settled', 'courierUnreadChat', 'updatedAt', 'completedAt'
             ]) &&
             (!('settled' in request.resource.data) ||
               ('settled' in resource.data && request.resource.data.settled == resource.data.settled) ||
@@ -684,6 +686,14 @@ service cloud.firestore {
                 (!('settled' in resource.data) || resource.data.settled != true))))
         );
       allow delete: if isOperator();
+
+      // Order chat messages (WhatsApp relay between customer & assigned courier)
+      match /chatMessages/{msgId} {
+        allow read: if isAdmin() ||
+          (isActiveCourier() &&
+            get(/databases/$(database)/documents/orders/$(orderId)).data.courierId == request.auth.uid);
+        allow create, update, delete: if isAdmin();
+      }
     }
 
     // 7. Ledger: append-only immutable financial ledger.
