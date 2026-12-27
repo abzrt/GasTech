@@ -58,6 +58,72 @@ async function verifyCaller(req: VercelRequest): Promise<{ uid: string; role: 'A
   throw new Error('FORBIDDEN');
 }
 
+const META_API_VERSION = (process.env.META_WA_API_VERSION ?? 'v21.0').trim() || 'v21.0';
+
+function getMetaConfig() {
+  const token = (process.env.META_WA_TOKEN ?? '').trim();
+  const phoneNumberId = (process.env.META_WA_PHONE_NUMBER_ID ?? '').trim();
+  return {
+    enabled: Boolean(token && phoneNumberId),
+    token,
+    phoneNumberId,
+  };
+}
+
+async function sendMetaCloudMessage(params: {
+  token: string;
+  phoneNumberId: string;
+  target: string;
+  message: string;
+  imageUrl?: string;
+}) {
+  const endpoint = `https://graph.facebook.com/${META_API_VERSION}/${params.phoneNumberId}/messages`;
+
+  // Jika ada gambar (barcode QRIS) & caption <= 1020 karakter, kirim 1 pesan gambar + caption langsung
+  if (params.imageUrl) {
+    const caption = params.message.length <= 1020 ? params.message : params.message.slice(0, 1000) + '...';
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: params.target,
+        type: 'image',
+        image: {
+          link: params.imageUrl,
+          caption,
+        },
+      }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (resp.ok && !data.error) {
+      return { ok: true, sentWithImage: true, data };
+    }
+    console.error('Meta WA image send failed, fallback to text:', resp.status, data);
+  }
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${params.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: params.target,
+      type: 'text',
+      text: { preview_url: true, body: params.message },
+    }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: resp.ok && !data.error, sentWithImage: false, data };
+}
+
 async function sendFonnteMessage(params: {
   token: string;
   target: string;
@@ -100,6 +166,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   setCors(req, res);
   if (req.method === 'OPTIONS') return res.status(204).end();
 
+  const metaCfg = getMetaConfig();
   const fonnteToken = (process.env.FONNTE_TOKEN ?? '').trim();
 
   // Autentikasi wajib pakai Firebase ID Token (Admin atau Kurir Aktif)
@@ -111,14 +178,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(code).json({ ok: false, error: 'Akses ditolak. Login ulang terlebih dahulu.' });
   }
 
-  // GET: Cek status koneksi perangkat Fonnte
+  // GET: Cek status koneksi (Prioritas Meta Cloud API, fallback Fonnte)
   if (req.method === 'GET') {
+    if (metaCfg.enabled) {
+      try {
+        const resp = await fetch(
+          `https://graph.facebook.com/${META_API_VERSION}/${metaCfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
+          { headers: { Authorization: `Bearer ${metaCfg.token}` } },
+        );
+        const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+        const ok = resp.ok && !json.error;
+        return res.status(200).json({
+          ok: true,
+          provider: 'meta-cloud-api',
+          configured: true,
+          connected: ok,
+          device: json.display_phone_number ?? metaCfg.phoneNumberId,
+          name: json.verified_name ?? 'WhatsApp Cloud API (Meta)',
+          quota: 'Unlimited (Service 24 Jam Gratis)',
+          expired: 'Resmi Meta Cloud API',
+          rawStatus: ok ? 'connected' : String((json.error as Record<string, unknown> | undefined)?.message ?? 'error'),
+        });
+      } catch (err) {
+        return res.status(502).json({
+          ok: false,
+          provider: 'meta-cloud-api',
+          configured: true,
+          connected: false,
+          error: err instanceof Error ? err.message : 'Gagal menghubungi Meta Graph API',
+        });
+      }
+    }
+
     if (!fonnteToken) {
       return res.status(200).json({
         ok: true,
         configured: false,
         connected: false,
-        reason: 'FONNTE_TOKEN belum diisi di Environment Variables Vercel.',
+        reason: 'META_WA_TOKEN / FONNTE_TOKEN belum diisi di Environment Variables Vercel.',
       });
     }
     try {
@@ -151,10 +248,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!fonnteToken) {
+  if (!metaCfg.enabled && !fonnteToken) {
     return res.status(500).json({
       ok: false,
-      error: 'FONNTE_TOKEN belum dikonfigurasi di Environment Variables Vercel.',
+      error: 'META_WA_TOKEN atau FONNTE_TOKEN belum dikonfigurasi di Environment Variables Vercel.',
     });
   }
 
@@ -250,7 +347,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const receiptText = lines.join('\n');
 
-      // Coba kirim beserta gambar barcode QRIS dulu (didukung paket Fonnte All Feature)
+      // Prioritas: Meta Cloud API (bisa kirim gambar barcode QRIS langsung tanpa watermark)
+      if (metaCfg.enabled) {
+        const metaRes = await sendMetaCloudMessage({
+          token: metaCfg.token,
+          phoneNumberId: metaCfg.phoneNumberId,
+          target: customerWa,
+          message: receiptText,
+          imageUrl: isPaid ? undefined : qrisPublicUrl,
+        });
+        if (!metaRes.ok) {
+          const errObj = (metaRes.data.error ?? {}) as Record<string, unknown>;
+          return res.status(502).json({
+            ok: false,
+            error: String(errObj.message ?? 'Meta Cloud API gagal mengirim nota'),
+            data: metaRes.data,
+          });
+        }
+        return res.status(200).json({
+          ok: true,
+          provider: 'meta-cloud-api',
+          sentWithImage: metaRes.sentWithImage,
+          qrisUrl: qrisPublicUrl,
+          data: metaRes.data,
+        });
+      }
+
+      // Fallback: Fonnte (coba kirim dengan gambar, lalu fallback teks jika paket Free)
       let result = await sendFonnteMessage({
         token: fonnteToken,
         target: customerWa,
@@ -303,6 +426,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    if (metaCfg.enabled) {
+      const metaRes = await sendMetaCloudMessage({
+        token: metaCfg.token,
+        phoneNumberId: metaCfg.phoneNumberId,
+        target,
+        message,
+        imageUrl: body.imageUrl,
+      });
+      if (!metaRes.ok) {
+        const errObj = (metaRes.data.error ?? {}) as Record<string, unknown>;
+        return res.status(502).json({
+          ok: false,
+          error: String(errObj.message ?? 'Meta Cloud API gagal mengirim pesan'),
+          data: metaRes.data,
+        });
+      }
+      return res.status(200).json({ ok: true, provider: 'meta-cloud-api', data: metaRes.data });
+    }
+
     const result = await sendFonnteMessage({
       token: fonnteToken,
       target,

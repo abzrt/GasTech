@@ -89,6 +89,107 @@ function detectServiceChoice(text: string): ServiceChoice | null {
   return null;
 }
 
+const META_API_VERSION = (process.env.META_WA_API_VERSION ?? 'v21.0').trim() || 'v21.0';
+
+function getMetaConfig() {
+  const token = (process.env.META_WA_TOKEN ?? '').trim();
+  const phoneNumberId = (process.env.META_WA_PHONE_NUMBER_ID ?? '').trim();
+  return {
+    enabled: Boolean(token && phoneNumberId),
+    token,
+    phoneNumberId,
+  };
+}
+
+async function sendMetaText(to: string, text: string): Promise<boolean> {
+  const meta = getMetaConfig();
+  if (!meta.enabled) return false;
+  const resp = await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${meta.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${meta.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'text',
+        text: { preview_url: true, body: text },
+      }),
+    },
+  ).catch((err) => {
+    console.error('Meta WA text network error:', err);
+    return null;
+  });
+  if (!resp) return false;
+  if (!resp.ok) {
+    const errBody = await resp.text().catch(() => '');
+    console.error('Meta WA text failed:', resp.status, errBody);
+    return false;
+  }
+  return true;
+}
+
+async function sendMetaWelcomeMenu(to: string, timeoutMin: number): Promise<boolean> {
+  const meta = getMetaConfig();
+  if (!meta.enabled) return false;
+  const resp = await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${meta.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${meta.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'interactive',
+        interactive: {
+          type: 'list',
+          header: { type: 'text', text: 'GasTech Nunukan 🛵🚗' },
+          body: {
+            text:
+              `Halo Kak! Selamat datang di *GasTech Nunukan*.\n` +
+              `Layanan kurir & ojek online cepat dan terpercaya di Nunukan.\n\n` +
+              `Silakan tekan tombol *Pilih Layanan* di bawah ini ya Kak!`,
+          },
+          footer: { text: `Sesi berlaku ${timeoutMin} menit • by Tech Solution` },
+          action: {
+            button: 'Pilih Layanan',
+            sections: [
+              {
+                title: 'Daftar Layanan GasTech',
+                rows: [
+                  { id: '1', title: 'Ojek Motor', description: 'Antar jemput penumpang cepat' },
+                  { id: '2', title: 'Antar Jemput (Mobil)', description: 'Antar penumpang lebih nyaman' },
+                  { id: '3', title: 'Kirim Barang', description: 'Kirim paket, makanan & dokumen' },
+                  { id: '4', title: 'Jastip / Titip Beli', description: 'Titip belanja makanan/kebutuhan' },
+                  { id: '5', title: 'Carteran Sekolah', description: 'Antar jemput anak sekolah' },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    },
+  ).catch((err) => {
+    console.error('Meta WA menu network error:', err);
+    return null;
+  });
+  if (!resp) return false;
+  if (!resp.ok) {
+    const errBody = await resp.text().catch(() => '');
+    console.error('Meta WA interactive menu failed:', resp.status, errBody);
+    return sendMetaText(to, buildWelcomeMenuText(timeoutMin));
+  }
+  return true;
+}
+
 async function sendViaFonnte(
   target: string,
   message: string,
@@ -147,10 +248,29 @@ async function cancelFonnteMessage(messageId: string): Promise<void> {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const metaCfg = getMetaConfig();
+
   if (req.method === 'GET') {
+    // Handshake verifikasi Webhook resmi Meta WhatsApp Cloud API
+    const hubMode = typeof req.query['hub.mode'] === 'string' ? req.query['hub.mode'] : '';
+    const hubToken =
+      typeof req.query['hub.verify_token'] === 'string' ? req.query['hub.verify_token'] : '';
+    const hubChallenge =
+      typeof req.query['hub.challenge'] === 'string' ? req.query['hub.challenge'] : '';
+
+    if (hubMode === 'subscribe' && hubChallenge) {
+      const expectedVerify = (process.env.META_WA_VERIFY_TOKEN ?? 'gastech-wa-verify').trim();
+      if (hubToken === expectedVerify) {
+        return res.status(200).send(hubChallenge);
+      }
+      return res.status(403).send('Forbidden: verify token mismatch');
+    }
+
     return res.status(200).json({
       status: 'ok',
-      service: 'GasTech WA Gateway (Fonnte + AutoResponder)',
+      service: 'GasTech WA Gateway (Meta Cloud API + Fonnte + AutoResponder)',
+      provider: metaCfg.enabled ? 'meta-cloud-api' : 'fonnte',
+      metaConfigured: metaCfg.enabled,
       fonnteConfigured: Boolean((process.env.FONNTE_TOKEN ?? '').trim()),
     });
   }
@@ -158,18 +278,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Validasi secret opsional (?secret=... atau header x-webhook-secret)
-  const expectedSecret = process.env.WEBHOOK_SECRET;
-  const givenSecret =
-    (typeof req.query.secret === 'string' ? req.query.secret : '') ||
-    (req.headers['x-webhook-secret'] as string | undefined) ||
-    '';
-  if (expectedSecret && givenSecret !== expectedSecret) {
-    return res.status(401).json({ replies: [] });
-  }
-
+  let isMetaPayload = false;
   let isFonntePayload = false;
   let customerWa = '';
+
+  const replyUser = async (text: string) => {
+    if (isMetaPayload) {
+      await sendMetaText(customerWa, text);
+    } else if (isFonntePayload) {
+      await sendViaFonnte(customerWa, text);
+    }
+  };
 
   try {
     const rawBody =
@@ -177,23 +296,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? (JSON.parse(req.body) as Record<string, unknown>)
         : ((req.body ?? {}) as Record<string, unknown>);
     const body = rawBody ?? {};
-    const q = (body.query ?? {}) as Record<string, unknown>;
 
-    // Deteksi format Fonnte vs AutoResponder WA
-    isFonntePayload = !body.query && typeof body.sender === 'string';
-    const senderRaw = String(isFonntePayload ? body.sender ?? '' : q.sender ?? '').trim();
-    const isGroup = isFonntePayload
-      ? senderRaw.includes('@g.us') || senderRaw.includes('-') || body.isgroup === true
-      : Boolean(q.isGroup);
-    const senderName = String(
-      isFonntePayload ? body.name ?? body.pushname ?? '' : q.sender ?? '',
-    ).trim();
-    const message = String(
-      isFonntePayload ? body.message ?? body.text ?? '' : q.message ?? '',
-    ).trim();
+    // Validasi secret opsional hanya untuk webhook non-Meta (AutoResponder / Fonnte)
+    isMetaPayload = body.object === 'whatsapp_business_account';
+    if (!isMetaPayload) {
+      const expectedSecret = process.env.WEBHOOK_SECRET;
+      const givenSecret =
+        (typeof req.query.secret === 'string' ? req.query.secret : '') ||
+        (req.headers['x-webhook-secret'] as string | undefined) ||
+        '';
+      if (expectedSecret && givenSecret !== expectedSecret) {
+        return res.status(401).json({ replies: [] });
+      }
+    }
+
+    let isGroup = false;
+    let senderRaw = '';
+    let senderName = '';
+    let message = '';
+
+    if (isMetaPayload) {
+      const entries = Array.isArray(body.entry) ? (body.entry as Array<Record<string, unknown>>) : [];
+      const changes = Array.isArray(entries[0]?.changes)
+        ? (entries[0].changes as Array<Record<string, unknown>>)
+        : [];
+      const value = (changes[0]?.value ?? {}) as Record<string, unknown>;
+      const messages = Array.isArray(value.messages)
+        ? (value.messages as Array<Record<string, unknown>>)
+        : [];
+
+      // Status update (sent/delivered/read) atau bukan pesan masuk -> abaikan dengan 200 OK
+      if (messages.length === 0) {
+        return res.status(200).json({ ok: true });
+      }
+
+      const msg = messages[0];
+      const contacts = Array.isArray(value.contacts)
+        ? (value.contacts as Array<Record<string, unknown>>)
+        : [];
+      const profile = (contacts[0]?.profile ?? {}) as Record<string, unknown>;
+
+      senderRaw = String(msg.from ?? '').trim();
+      senderName = String(profile.name ?? '').trim();
+
+      const msgType = String(msg.type ?? '');
+      if (msgType === 'text') {
+        const t = (msg.text ?? {}) as Record<string, unknown>;
+        message = String(t.body ?? '').trim();
+      } else if (msgType === 'interactive') {
+        const inter = (msg.interactive ?? {}) as Record<string, unknown>;
+        const listReply = (inter.list_reply ?? {}) as Record<string, unknown>;
+        const btnReply = (inter.button_reply ?? {}) as Record<string, unknown>;
+        message = String(
+          listReply.id ?? btnReply.id ?? listReply.title ?? btnReply.title ?? '',
+        ).trim();
+      } else if (msgType === 'button') {
+        const btn = (msg.button ?? {}) as Record<string, unknown>;
+        message = String(btn.payload ?? btn.text ?? '').trim();
+      }
+    } else {
+      const q = (body.query ?? {}) as Record<string, unknown>;
+      isFonntePayload = !body.query && typeof body.sender === 'string';
+      senderRaw = String(isFonntePayload ? body.sender ?? '' : q.sender ?? '').trim();
+      isGroup = isFonntePayload
+        ? senderRaw.includes('@g.us') || senderRaw.includes('-') || body.isgroup === true
+        : Boolean(q.isGroup);
+      senderName = String(
+        isFonntePayload ? body.name ?? body.pushname ?? '' : q.sender ?? '',
+      ).trim();
+      message = String(
+        isFonntePayload ? body.message ?? body.text ?? '' : q.message ?? '',
+      ).trim();
+    }
 
     console.log('WA Webhook incoming:', {
-      source: isFonntePayload ? 'fonnte' : 'autoresponder',
+      source: isMetaPayload ? 'meta' : isFonntePayload ? 'fonnte' : 'autoresponder',
       isGroup,
       senderRaw,
       msgLen: message.length,
@@ -231,7 +408,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           `• Kurir: ${kurir}\n` +
           `• Lacak peta realtime: https://gastech.my.id/track?code=${targetCode}`;
       }
-      if (isFonntePayload) await sendViaFonnte(customerWa, replyText);
+      await replyUser(replyText);
       return res.status(200).json({ replies: [{ message: replyText }] });
     }
 
@@ -301,7 +478,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             buildWelcomeMenuText(sessionTimeoutMin)
           : buildWelcomeMenuText(sessionTimeoutMin);
 
-      if (isFonntePayload) {
+      if (isMetaPayload) {
+        if (isSessionExpired && isNumericOnlyChoice) {
+          await sendMetaText(
+            customerWa,
+            '⏳ Sesi sebelumnya sudah berakhir ya Kak. Silakan pilih ulang layanan di bawah ini:',
+          );
+        }
+        await sendMetaWelcomeMenu(customerWa, sessionTimeoutMin);
+      } else if (isFonntePayload) {
         await sendViaFonnte(customerWa, menuText);
       }
 
@@ -434,7 +619,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
       items: [],
       settled: false,
-      createdBy: isFonntePayload ? 'fonnte-gateway' : 'wa-autoresponder',
+      createdBy: isMetaPayload
+        ? 'meta-wa-cloud'
+        : isFonntePayload
+          ? 'fonnte-gateway'
+          : 'wa-autoresponder',
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       completedAt: null,
@@ -463,9 +652,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready (*${onlineCount} kurir online*). Kurir kami akan segera menghubungi Kakak lewat WhatsApp ini untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
         : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp ini. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
 
-    if (isFonntePayload) {
-      await sendViaFonnte(customerWa, replyText);
-    }
+    await replyUser(replyText);
 
     return res.status(200).json({
       replies: [{ message: replyText }],
@@ -474,8 +661,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error('WA Webhook error:', err);
     const fallbackMessage =
       'Halo Kak! Selamat datang di *GasTech Nunukan* 🛵🚗. Pesan Anda sudah kami terima, admin kami akan segera membantu mencarikan kurir yang ready ya!';
-    if (isFonntePayload && customerWa.length >= 9) {
-      await sendViaFonnte(customerWa, fallbackMessage);
+    if (customerWa.length >= 9) {
+      await replyUser(fallbackMessage);
     }
     return res.status(200).json({
       replies: [{ message: fallbackMessage }],
