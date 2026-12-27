@@ -101,6 +101,26 @@ function getMetaConfig() {
   };
 }
 
+async function markMetaRead(messageId: string): Promise<void> {
+  const meta = getMetaConfig();
+  if (!meta.enabled || !messageId) return;
+  await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${meta.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${meta.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: messageId,
+      }),
+    },
+  ).catch(() => {});
+}
+
 async function sendMetaText(to: string, text: string): Promise<boolean> {
   const meta = getMetaConfig();
   if (!meta.enabled) return false;
@@ -331,6 +351,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const msg = messages[0];
+      const msgId = String(msg.id ?? '').trim();
+      if (msgId) {
+        await markMetaRead(msgId);
+      }
       const contacts = Array.isArray(value.contacts)
         ? (value.contacts as Array<Record<string, unknown>>)
         : [];
