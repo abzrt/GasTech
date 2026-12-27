@@ -392,6 +392,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
       }
       const o = orderSnap.data() ?? {};
+      const orderStatus = String(o.status ?? '');
+      if (orderStatus === 'COMPLETED' || orderStatus === 'CANCELLED') {
+        return res.status(403).json({
+          ok: false,
+          error: 'Sesi chat otomatis ditutup karena pesanan sudah selesai atau dibatalkan.',
+        });
+      }
       if (caller.role === 'COURIER' && String(o.courierId ?? '') !== caller.uid) {
         return res.status(403).json({ ok: false, error: 'Order bukan milik kurir ini.' });
       }

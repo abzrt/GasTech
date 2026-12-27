@@ -27,6 +27,7 @@ class OrderChatScreen extends StatefulWidget {
 }
 
 class _OrderChatScreenState extends State<OrderChatScreen> {
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _orderStream;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream;
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
@@ -37,6 +38,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
   @override
   void initState() {
     super.initState();
+    _orderStream = FirebaseFirestore.instance.collection('orders').doc(widget.orderId).snapshots();
     _messagesStream = FirebaseFirestore.instance
         .collection('orders')
         .doc(widget.orderId)
@@ -284,22 +286,38 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
           ],
         ),
       ),
-      body: Column(
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _orderStream,
+        builder: (context, orderSnap) {
+          final orderStatus = (orderSnap.data?.data()?['status'] ?? '').toString();
+          final isClosed = orderStatus == 'COMPLETED' || orderStatus == 'CANCELLED';
+
+          return Column(
         children: [
           Container(
             width: double.infinity,
-            color: isDark ? Colors.green.shade900.withValues(alpha: 0.4) : Colors.green.shade50,
+            color: isClosed
+                ? (isDark ? Colors.grey.shade900 : Colors.grey.shade200)
+                : (isDark ? Colors.green.shade900.withValues(alpha: 0.4) : Colors.green.shade50),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
               children: [
-                Icon(Icons.verified_user, size: 16, color: Colors.green.shade700),
+                Icon(
+                  isClosed ? Icons.lock_outline : Icons.verified_user,
+                  size: 16,
+                  color: isClosed ? Colors.grey.shade600 : Colors.green.shade700,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Chat & lokasi diteruskan lewat Bot Resmi GasTech — nomor pribadi tetap aman.',
+                    isClosed
+                        ? 'Sesi chat telah ditutup otomatis karena pesanan ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.'
+                        : 'Chat & lokasi diteruskan lewat Bot Resmi GasTech — nomor pribadi tetap aman.',
                     style: TextStyle(
                       fontSize: 11,
-                      color: isDark ? Colors.green.shade200 : Colors.green.shade900,
+                      color: isClosed
+                          ? (isDark ? Colors.white70 : Colors.black54)
+                          : (isDark ? Colors.green.shade200 : Colors.green.shade900),
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -334,31 +352,33 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                           ),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              ActionChip(
-                                label: const Text('Sapa & Tanya Alamat', style: TextStyle(fontSize: 11)),
-                                onPressed: _sending
-                                    ? null
-                                    : () => _sendRelay(
-                                          text:
-                                              'Halo Kak, saya ${widget.courierName} kurir GasTech. Boleh info lokasi jemput & tujuannya ya Kak? (Bisa langsung kirim Share Lokasi di sini 🙏)',
-                                        ),
-                              ),
-                              ActionChip(
-                                label: const Text('Saya OTW Jemput', style: TextStyle(fontSize: 11)),
-                                onPressed: _sending
-                                    ? null
-                                    : () => _sendRelay(
-                                          text: 'Baik Kak, saya sedang menuju lokasi sekarang ya 🛵',
-                                        ),
-                              ),
-                            ],
-                          ),
+                          if (!isClosed) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                ActionChip(
+                                  label: const Text('Sapa & Tanya Alamat', style: TextStyle(fontSize: 11)),
+                                  onPressed: _sending
+                                      ? null
+                                      : () => _sendRelay(
+                                            text:
+                                                'Halo Kak, saya ${widget.courierName} kurir GasTech. Boleh info lokasi jemput & tujuannya ya Kak? (Bisa langsung kirim Share Lokasi di sini 🙏)',
+                                          ),
+                                ),
+                                ActionChip(
+                                  label: const Text('Saya OTW Jemput', style: TextStyle(fontSize: 11)),
+                                  onPressed: _sending
+                                      ? null
+                                      : () => _sendRelay(
+                                            text: 'Baik Kak, saya sedang menuju lokasi sekarang ya 🛵',
+                                          ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -508,7 +528,31 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
           ),
           SafeArea(
             top: false,
-            child: Container(
+            child: isClosed
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: isDark ? GasTechColors.darkCard : Colors.grey.shade100,
+                      border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.25))),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.lock, size: 15, color: Colors.grey.shade600),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Sesi chat ditutup otomatis karena pesanan telah ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white60 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Container(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
               decoration: BoxDecoration(
                 color: isDark ? GasTechColors.darkCard : Colors.white,
@@ -574,6 +618,8 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
             ),
           ),
         ],
+      );
+        },
       ),
     );
   }
