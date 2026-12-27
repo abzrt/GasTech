@@ -44,6 +44,10 @@ class ProfileTab extends StatefulWidget {
     required this.docRef,
     required this.onToggleTheme,
     required this.onLogout,
+    required this.onOpenAdminChat,
+    required this.onOpenNotifications,
+    this.unreadChatCount = 0,
+    this.unreadBroadcastCount = 0,
   });
 
   final String uid;
@@ -51,6 +55,10 @@ class ProfileTab extends StatefulWidget {
   final DocumentReference<Map<String, dynamic>> docRef;
   final Future<void> Function() onToggleTheme;
   final VoidCallback onLogout;
+  final VoidCallback onOpenAdminChat;
+  final VoidCallback onOpenNotifications;
+  final int unreadChatCount;
+  final int unreadBroadcastCount;
 
   @override
   State<ProfileTab> createState() => _ProfileTabState();
@@ -833,6 +841,66 @@ class _ProfileTabState extends State<ProfileTab> {
         Card(
           child: Column(
             children: [
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_outline, color: GasTechColors.red),
+                title: const Text('Chat Admin GasTech'),
+                subtitle: const Text('Hubungi atau balas pesan admin secara langsung'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.unreadChatCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: GasTechColors.red,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          widget.unreadChatCount > 9 ? '9+' : '${widget.unreadChatCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+                onTap: widget.onOpenAdminChat,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.notifications_outlined, color: GasTechColors.red),
+                title: const Text('Pemberitahuan Admin'),
+                subtitle: const Text('Info, promo, dan pengumuman dari admin'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.unreadBroadcastCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: GasTechColors.red,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          widget.unreadBroadcastCount > 9 ? '9+' : '${widget.unreadBroadcastCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+                onTap: widget.onOpenNotifications,
+              ),
+              const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.verified_user_outlined, color: GasTechColors.red),
                 title: const Text('Perizinan Aplikasi'),

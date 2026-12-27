@@ -851,7 +851,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final docRef = _docRef;
-    final isDark = themeModeNotifier.value == ThemeMode.dark;
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: _courierStream,
@@ -894,71 +893,6 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             }
 
-            Widget bodyWidget;
-            if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
-              bodyWidget = const Center(child: CircularProgressIndicator());
-            } else if (data == null) {
-              bodyWidget = const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('Profil kurir belum ditemukan. Hubungi admin GasTech.'),
-                ),
-              );
-            } else {
-              final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
-              if (isOnline) {
-                _startGpsStream(docRef);
-              } else {
-                _stopGpsStream();
-              }
-
-              if (_tabIndex == 0) {
-                bodyWidget = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                  stream: _settingsStream,
-                  builder: (context, sSnap) {
-                    final sData = sSnap.data?.data();
-                    final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
-                    final adminQris = (sData?['qrisImageUrl'] ?? '').toString();
-                    return _OrdersTab(
-                      uid: widget.uid,
-                      profile: data,
-                      docRef: docRef,
-                      myOrdersStream: _myOrdersStream,
-                      incomingOrdersStream: _incomingOrdersStream,
-                      courierMinBalance: minBal,
-                      adminQrisUrl: adminQris,
-                      onIncomingIds: _triggerIncomingAlert,
-                      onOpenProfile: () => setState(() => _tabIndex = 4),
-                      latestUnreadBroadcast:
-                          unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
-                      unreadBroadcastCount: unreadBroadcasts.length,
-                      onOpenNotifications: openNotifications,
-                    );
-                  },
-                );
-              } else if (_tabIndex == 1) {
-                bodyWidget = _OrderListTab(
-                  uid: widget.uid,
-                  courierName: (data['name'] ?? 'Kurir').toString(),
-                );
-              } else if (_tabIndex == 2) {
-                bodyWidget = _WalletTab(uid: widget.uid, profile: data);
-              } else if (_tabIndex == 3) {
-                bodyWidget = PromoTab(profile: data);
-              } else {
-                bodyWidget = ProfileTab(
-                  uid: widget.uid,
-                  profile: data,
-                  docRef: docRef,
-                  onToggleTheme: toggleDarkMode,
-                  onLogout: () {
-                    _stopGpsStream();
-                    FirebaseAuth.instance.signOut();
-                  },
-                );
-              }
-            }
-
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: _chatStream,
               builder: (context, chatSnap) {
@@ -994,6 +928,77 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 }
 
+                Widget bodyWidget;
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
+                  bodyWidget = const Center(child: CircularProgressIndicator());
+                } else if (data == null) {
+                  bodyWidget = const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Profil kurir belum ditemukan. Hubungi admin GasTech.'),
+                    ),
+                  );
+                } else {
+                  final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
+                  if (isOnline) {
+                    _startGpsStream(docRef);
+                  } else {
+                    _stopGpsStream();
+                  }
+
+                  if (_tabIndex == 0) {
+                    bodyWidget = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _settingsStream,
+                      builder: (context, sSnap) {
+                        final sData = sSnap.data?.data();
+                        final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        final adminQris = (sData?['qrisImageUrl'] ?? '').toString();
+                        return _OrdersTab(
+                          uid: widget.uid,
+                          profile: data,
+                          docRef: docRef,
+                          myOrdersStream: _myOrdersStream,
+                          incomingOrdersStream: _incomingOrdersStream,
+                          courierMinBalance: minBal,
+                          adminQrisUrl: adminQris,
+                          onIncomingIds: _triggerIncomingAlert,
+                          onOpenProfile: () => setState(() => _tabIndex = 4),
+                          latestUnreadBroadcast:
+                              unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
+                          unreadBroadcastCount: unreadBroadcasts.length,
+                          onOpenNotifications: openNotifications,
+                        );
+                      },
+                    );
+                  } else if (_tabIndex == 1) {
+                    bodyWidget = _OrderListTab(
+                      uid: widget.uid,
+                      courierName: (data['name'] ?? 'Kurir').toString(),
+                    );
+                  } else if (_tabIndex == 2) {
+                    bodyWidget = _WalletTab(uid: widget.uid, profile: data);
+                  } else if (_tabIndex == 3) {
+                    bodyWidget = PromoTab(profile: data);
+                  } else {
+                    bodyWidget = ProfileTab(
+                      uid: widget.uid,
+                      profile: data,
+                      docRef: docRef,
+                      onToggleTheme: toggleDarkMode,
+                      onLogout: () {
+                        _stopGpsStream();
+                        FirebaseAuth.instance.signOut();
+                      },
+                      onOpenAdminChat: openAdminChat,
+                      onOpenNotifications: openNotifications,
+                      unreadChatCount: chatUnread,
+                      unreadBroadcastCount: unreadBroadcasts.length,
+                    );
+                  }
+                }
+
+                final profileBadgeCount = chatUnread + unreadBroadcasts.length;
+
                 return PopScope(
                   canPop: false,
                   onPopInvokedWithResult: (didPop, _) {
@@ -1001,92 +1006,28 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                   child: Scaffold(
                     appBar: AppBar(
-                      title: const Text('GasTech Kurir'),
-                      actions: [
-                        IconButton(
-                          onPressed: openAdminChat,
-                          tooltip: 'Chat Admin',
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              const Icon(Icons.chat_bubble_outline),
-                              if (chatUnread > 0)
-                                Positioned(
-                                  right: -4,
-                                  top: -4,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: GasTechColors.red,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                                    child: Text(
-                                      chatUnread > 9 ? '9+' : '$chatUnread',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: openNotifications,
-                    tooltip: 'Pemberitahuan Admin',
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const Icon(Icons.notifications_outlined),
-                        if (unreadBroadcasts.isNotEmpty)
-                          Positioned(
-                            right: -4,
-                            top: -4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: GasTechColors.red,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                              child: Text(
-                                unreadBroadcasts.length > 9 ? '9+' : '${unreadBroadcasts.length}',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+                      title: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset(
+                              'assets/logo.jpg',
+                              width: 30,
+                              height: 30,
+                              fit: BoxFit.cover,
                             ),
                           ),
-                      ],
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'GasTech Kurir Nunukan',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: toggleDarkMode,
-                    icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
-                    tooltip: isDark ? 'Mode Terang' : 'Mode Gelap',
-                  ),
-                  IconButton(
-                    onPressed: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
-                    icon: const Icon(Icons.system_update),
-                    tooltip: 'Cek Update APK',
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      _stopGpsStream();
-                      FirebaseAuth.instance.signOut();
-                    },
-                    icon: const Icon(Icons.logout),
-                    tooltip: 'Keluar',
-                  ),
-                ],
-              ),
               body: Column(
                 children: [
                   if (!_hasInternet)
@@ -1158,12 +1099,43 @@ class _HomeScreenState extends State<HomeScreen> {
                 currentIndex: _tabIndex,
                 selectedItemColor: GasTechColors.red,
                 onTap: (i) => setState(() => _tabIndex = i),
-                items: const [
-                  BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
-                  BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
-                  BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
-                  BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
-                  BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
+                items: [
+                  const BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
+                  const BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
+                  const BottomNavigationBarItem(
+                      icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
+                  const BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
+                  BottomNavigationBarItem(
+                    icon: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        const Icon(Icons.person),
+                        if (profileBadgeCount > 0)
+                          Positioned(
+                            right: -6,
+                            top: -4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: GasTechColors.red,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+                              child: Text(
+                                profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    label: 'Profil',
+                  ),
                 ],
               ),
             ),
