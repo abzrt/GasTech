@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'theme.dart';
 
@@ -31,6 +32,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
   final _scrollCtrl = ScrollController();
   bool _sending = false;
   bool _sendingLoc = false;
+  bool _sendingPhoto = false;
 
   @override
   void initState() {
@@ -73,10 +75,11 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
     return baseUrl.replaceAll(RegExp(r'/+$'), '');
   }
 
-  Future<void> _sendRelay({String? text, String? locationUrl}) async {
+  Future<void> _sendRelay({String? text, String? locationUrl, String? imageBase64}) async {
     final cleanText = (text ?? '').trim();
     final cleanLoc = (locationUrl ?? '').trim();
-    if (cleanText.isEmpty && cleanLoc.isEmpty) return;
+    final cleanImg = (imageBase64 ?? '').trim();
+    if (cleanText.isEmpty && cleanLoc.isEmpty && cleanImg.isEmpty) return;
 
     setState(() => _sending = true);
     try {
@@ -97,9 +100,10 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
               'orderId': widget.orderId,
               'message': cleanText,
               if (cleanLoc.isNotEmpty) 'locationUrl': cleanLoc,
+              if (cleanImg.isNotEmpty) 'imageBase64': cleanImg,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         String errMsg = 'Gagal mengirim pesan';
@@ -129,6 +133,77 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _pickAndSendPhoto(ImageSource source) async {
+    if (_sending || _sendingPhoto) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        imageQuality: 60,
+        maxWidth: 800,
+        maxHeight: 800,
+      );
+      if (picked == null) return;
+      setState(() => _sendingPhoto = true);
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 300 * 1024) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Ukuran foto terlalu besar, coba ambil ulang.')),
+        );
+        return;
+      }
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      await _sendRelay(text: _msgCtrl.text.trim(), imageBase64: dataUri);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Gagal mengambil atau mengirim foto.')),
+      );
+    } finally {
+      if (mounted) setState(() => _sendingPhoto = false);
+    }
+  }
+
+  void _showPhotoPickerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Kirim Foto ke WA Pelanggan',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: GasTechColors.red),
+                title: const Text('Ambil Foto dari Kamera'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndSendPhoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: GasTechColors.red),
+                title: const Text('Pilih Foto dari Galeri'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndSendPhoto(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _shareCurrentGps() async {
@@ -301,7 +376,30 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                     final isAdmin = sender == 'ADMIN';
                     final text = (m['text'] ?? '').toString();
                     final locUrl = (m['locationUrl'] ?? '').toString();
+                    final imgBase64 = (m['imageBase64'] ?? '').toString();
                     final ts = m['createdAt'] as Timestamp?;
+
+                    Widget? imageWidget;
+                    if (imgBase64.startsWith('data:image/')) {
+                      final comma = imgBase64.indexOf(',');
+                      if (comma != -1) {
+                        try {
+                          final imgBytes = base64Decode(imgBase64.substring(comma + 1));
+                          imageWidget = Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                imgBytes,
+                                width: 200,
+                                height: 200,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          );
+                        } catch (_) {}
+                      }
+                    }
 
                     return Align(
                       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -342,6 +440,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                                   ),
                                 ),
                               ),
+                            if (imageWidget != null) imageWidget,
                             Text(
                               text,
                               style: TextStyle(
@@ -417,6 +516,17 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: 'Kirim Foto (Kamera / Galeri)',
+                    onPressed: (_sending || _sendingPhoto) ? null : _showPhotoPickerSheet,
+                    icon: _sendingPhoto
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.camera_alt, color: GasTechColors.red),
+                  ),
                   IconButton(
                     tooltip: 'Kirim Lokasi GPS Saya',
                     onPressed: (_sending || _sendingLoc) ? null : _shareCurrentGps,

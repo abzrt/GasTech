@@ -124,6 +124,66 @@ async function sendMetaCloudMessage(params: {
   return { ok: resp.ok && !data.error, sentWithImage: false, data };
 }
 
+async function sendMetaCloudBase64Image(params: {
+  token: string;
+  phoneNumberId: string;
+  target: string;
+  caption: string;
+  imageBase64: string;
+}) {
+  const match = params.imageBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) {
+    return { ok: false, data: { error: { message: 'Format gambar Base64 tidak valid' } } };
+  }
+  const mime = match[1];
+  const ext = mime.includes('png') ? 'png' : 'jpg';
+  const bytes = Buffer.from(match[2], 'base64');
+
+  // 1. Upload media langsung ke Meta WhatsApp Media API (Gratis)
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mime);
+  form.append('file', new Blob([bytes], { type: mime }), `chat-photo.${ext}`);
+
+  const uploadResp = await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${params.phoneNumberId}/media`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${params.token}` },
+      body: form,
+    },
+  );
+  const uploadData = (await uploadResp.json().catch(() => ({}))) as Record<string, unknown>;
+  const mediaId = String(uploadData.id ?? '').trim();
+  if (!uploadResp.ok || !mediaId) {
+    return { ok: false, data: uploadData };
+  }
+
+  // 2. Kirim pesan gambar memakai media_id ke WA customer
+  const sendResp = await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${params.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: params.target,
+        type: 'image',
+        image: {
+          id: mediaId,
+          caption: params.caption.slice(0, 1020),
+        },
+      }),
+    },
+  );
+  const sendData = (await sendResp.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: sendResp.ok && !sendData.error, data: sendData };
+}
+
 async function sendFonnteMessage(params: {
   token: string;
   target: string;
@@ -309,16 +369,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     message?: string;
     delay?: string;
     imageUrl?: string;
+    imageBase64?: string;
     locationUrl?: string;
   };
 
-  // Mode khusus 0: Chat Relay (Kurir / Admin kirim pesan dari APK/Web -> diteruskan via Bot Resmi ke WA Customer)
+  // Mode khusus 0: Chat Relay (Kurir / Admin kirim pesan/foto/lokasi dari APK/Web -> diteruskan via Bot Resmi ke WA Customer)
   if (body.action === 'order-chat' && body.orderId) {
     try {
       const text = String(body.message ?? '').trim();
       const locationUrl = String(body.locationUrl ?? '').trim();
-      if (!text && !locationUrl) {
-        return res.status(400).json({ ok: false, error: 'Pesan tidak boleh kosong.' });
+      const imageBase64 = String(body.imageBase64 ?? '').trim();
+      if (!text && !locationUrl && !imageBase64) {
+        return res.status(400).json({ ok: false, error: 'Pesan atau foto tidak boleh kosong.' });
+      }
+      if (imageBase64.length > 450 * 1024) {
+        return res.status(400).json({ ok: false, error: 'Ukuran foto terlalu besar (maks. ~300KB).' });
       }
       const { db } = initFirebase();
       const orderRef = db.collection('orders').doc(String(body.orderId));
@@ -346,19 +411,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : `🛵 *Kurir ${senderLabel} (${code}):*`;
       const waText = locationUrl
         ? `${prefix}\n${text || 'Berikut lokasi saya saat ini:'}\n${locationUrl}`
-        : `${prefix}\n${text}`;
+        : text
+          ? `${prefix}\n${text}`
+          : `${prefix}\n📷 Foto dari kurir`;
 
       let sendOk = false;
       let sendData: Record<string, unknown> = {};
       if (metaCfg.enabled) {
-        const metaRes = await sendMetaCloudMessage({
-          token: metaCfg.token,
-          phoneNumberId: metaCfg.phoneNumberId,
-          target: customerWa,
-          message: waText,
-        });
-        sendOk = metaRes.ok;
-        sendData = metaRes.data;
+        if (imageBase64) {
+          const imgRes = await sendMetaCloudBase64Image({
+            token: metaCfg.token,
+            phoneNumberId: metaCfg.phoneNumberId,
+            target: customerWa,
+            caption: waText,
+            imageBase64,
+          });
+          sendOk = imgRes.ok;
+          sendData = imgRes.data;
+        } else {
+          const metaRes = await sendMetaCloudMessage({
+            token: metaCfg.token,
+            phoneNumberId: metaCfg.phoneNumberId,
+            target: customerWa,
+            message: waText,
+          });
+          sendOk = metaRes.ok;
+          sendData = metaRes.data;
+        }
       } else {
         const fonnteRes = await sendFonnteMessage({
           token: fonnteToken,
@@ -376,8 +455,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await orderRef.collection('chatMessages').add({
         sender: caller.role === 'ADMIN' ? 'ADMIN' : 'COURIER',
         senderName: senderLabel,
-        text: (text || '📍 Lokasi saya dibagikan').slice(0, 1500),
+        text: (text || (imageBase64 ? '📷 Foto dikirim' : '📍 Lokasi saya dibagikan')).slice(0, 1500),
         ...(locationUrl ? { locationUrl } : {}),
+        ...(imageBase64 ? { imageBase64 } : {}),
         createdAt: FieldValue.serverTimestamp(),
       });
       await orderRef
