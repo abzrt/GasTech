@@ -541,12 +541,15 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                       children: [
                         Icon(Icons.lock, size: 15, color: Colors.grey.shade600),
                         const SizedBox(width: 6),
-                        Text(
-                          'Sesi chat ditutup otomatis karena pesanan telah ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white60 : Colors.black54,
+                        Flexible(
+                          child: Text(
+                            'Sesi chat ditutup otomatis karena pesanan telah ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white60 : Colors.black54,
+                            ),
                           ),
                         ),
                       ],
