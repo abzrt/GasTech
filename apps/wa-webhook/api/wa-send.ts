@@ -183,11 +183,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (metaCfg.enabled) {
       try {
         const resp = await fetch(
-          `https://graph.facebook.com/${META_API_VERSION}/${metaCfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
+          `https://graph.facebook.com/${META_API_VERSION}/${metaCfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,account_id`,
           { headers: { Authorization: `Bearer ${metaCfg.token}` } },
         );
         const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
         const ok = resp.ok && !json.error;
+
+        // Pastikan WABA (WhatsApp Business Account) otomatis berlangganan webhook ke App ini
+        let webhookSubscribed: boolean | null = null;
+        let wabaId = String(json.account_id ?? process.env.META_WA_WABA_ID ?? '').trim();
+
+        // Fallback: ambil WABA ID dari daftar bisnis jika account_id tidak dikembalikan
+        if (ok && !wabaId) {
+          const debugResp = await fetch(
+            `https://graph.facebook.com/${META_API_VERSION}/debug_token?input_token=${encodeURIComponent(metaCfg.token)}`,
+            { headers: { Authorization: `Bearer ${metaCfg.token}` } },
+          ).catch(() => null);
+          const debugJson = (await debugResp?.json().catch(() => ({}))) as Record<string, unknown> | undefined;
+          const granular = (
+            (debugJson?.data as Record<string, unknown> | undefined)?.granular_scopes as
+              | Array<Record<string, unknown>>
+              | undefined
+          ) ?? [];
+          for (const g of granular) {
+            if (
+              (g.scope === 'whatsapp_business_messaging' || g.scope === 'whatsapp_business_management') &&
+              Array.isArray(g.target_ids) &&
+              g.target_ids.length > 0
+            ) {
+              wabaId = String(g.target_ids[0]);
+              break;
+            }
+          }
+        }
+
+        if (ok && wabaId) {
+          const subResp = await fetch(
+            `https://graph.facebook.com/${META_API_VERSION}/${wabaId}/subscribed_apps`,
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${metaCfg.token}` },
+            },
+          ).catch(() => null);
+          const subJson = (await subResp?.json().catch(() => ({}))) as Record<string, unknown> | undefined;
+          webhookSubscribed = Boolean(subResp?.ok && subJson?.success === true);
+          console.log('Meta WABA subscribed_apps:', { wabaId, webhookSubscribed, subJson });
+        }
+
         return res.status(200).json({
           ok: true,
           provider: 'meta-cloud-api',
@@ -195,8 +237,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           connected: ok,
           device: json.display_phone_number ?? metaCfg.phoneNumberId,
           name: json.verified_name ?? 'WhatsApp Cloud API (Meta)',
-          quota: 'Unlimited (Service 24 Jam Gratis)',
+          quota:
+            webhookSubscribed === true
+              ? 'Unlimited • Webhook WABA Aktif'
+              : 'Unlimited (Service 24 Jam Gratis)',
           expired: 'Resmi Meta Cloud API',
+          wabaId: wabaId || null,
+          webhookSubscribed,
           rawStatus: ok ? 'connected' : String((json.error as Record<string, unknown> | undefined)?.message ?? 'error'),
         });
       } catch (err) {
