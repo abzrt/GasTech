@@ -1,0 +1,14 @@
+name: WA Order Timeout Check (10m)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check-timeout:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger GasTech WA 10-minute timeout check
+        run: |
+          curl -fsS --max-time 20 "https://gastech-wa-webhook.vercel.app/api/wa-timeout-check"
