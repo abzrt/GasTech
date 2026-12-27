@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'permissions_helper.dart';
 import 'theme.dart';
 import 'updater.dart';
@@ -860,12 +861,20 @@ class _ProfileTabState extends State<ProfileTab> {
                 onTap: () => widget.onToggleTheme(),
               ),
               const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.system_update),
-                title: const Text('Cek Update APK'),
-                subtitle: const Text('Periksa versi terbaru GasTech Kurir'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
+              FutureBuilder<PackageInfo>(
+                future: PackageInfo.fromPlatform(),
+                builder: (context, snap) {
+                  final ver = snap.hasData
+                      ? 'Versi terpasang: v${snap.data!.version} (Build ${snap.data!.buildNumber})'
+                      : 'Periksa versi terbaru GasTech Kurir';
+                  return ListTile(
+                    leading: const Icon(Icons.system_update),
+                    title: const Text('Cek Update APK'),
+                    subtitle: Text(ver),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
+                  );
+                },
               ),
               const Divider(height: 1),
               ListTile(
@@ -878,6 +887,24 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 16),
+        FutureBuilder<PackageInfo>(
+          future: PackageInfo.fromPlatform(),
+          builder: (context, snap) {
+            final label = snap.hasData
+                ? 'GasTech Kurir • v${snap.data!.version} (Build ${snap.data!.buildNumber}) • by Tech Solution'
+                : 'GasTech Kurir • by Tech Solution';
+            return Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDark ? Colors.white54 : Colors.black45,
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 24),
       ],
