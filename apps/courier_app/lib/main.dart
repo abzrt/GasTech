@@ -538,6 +538,7 @@ class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription<Position>? _gpsSub;
   StreamSubscription<ServiceStatus>? _gpsServiceSub;
   Timer? _netTimer;
+  Timer? _heartbeatTimer;
   bool _gpsEnabled = true;
   bool _hasInternet = true;
   final Set<String> _alertedOrderIds = {};
@@ -599,6 +600,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _gpsServiceSub = Geolocator.getServiceStatusStream().listen((status) {
         final enabled = status == ServiceStatus.enabled;
         if (mounted && enabled != _gpsEnabled) setState(() => _gpsEnabled = enabled);
+        if (!enabled) {
+          // GPS dimatikan di HP -> langsung set offline agar Tracker akurat
+          unawaited(_goOfflineNow());
+        }
       });
     } catch (_) {}
     _checkInternet();
@@ -703,7 +708,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (choice == 'background') {
       await moveAppToBackground();
     } else if (choice == 'exit') {
-      _stopGpsStream();
+      await _goOfflineNow();
       await SystemNavigator.pop();
       exit(0);
     }
@@ -753,7 +758,19 @@ class _HomeScreenState extends State<HomeScreen> {
     _gpsSub?.cancel();
     _gpsServiceSub?.cancel();
     _netTimer?.cancel();
+    _heartbeatTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _goOfflineNow() async {
+    _stopGpsStream();
+    try {
+      await _docRef.update({
+        'isOnline': false,
+        'lastSeenAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
   }
 
   Future<void> _startGpsStream(DocumentReference<Map<String, dynamic>> docRef) async {
@@ -772,6 +789,15 @@ class _HomeScreenState extends State<HomeScreen> {
         'lastLat': current.latitude,
         'lastLng': current.longitude,
         'lastSeenAt': FieldValue.serverTimestamp(),
+      });
+
+      // Heartbeat 30 detik agar lastSeenAt tetap segar meski kurir sedang diam/parkir
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+        if (!_gpsEnabled) return;
+        try {
+          await docRef.update({'lastSeenAt': FieldValue.serverTimestamp()});
+        } catch (_) {}
       });
 
       final LocationSettings locationSettings = defaultTargetPlatform == TargetPlatform.android
@@ -830,6 +856,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void _stopGpsStream() {
     _gpsSub?.cancel();
     _gpsSub = null;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
   }
 
   void _triggerIncomingAlert(List<String> incomingIds) {
@@ -985,9 +1013,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       profile: data,
                       docRef: docRef,
                       onToggleTheme: toggleDarkMode,
-                      onLogout: () {
-                        _stopGpsStream();
-                        FirebaseAuth.instance.signOut();
+                      onLogout: () async {
+                        await _goOfflineNow();
+                        await FirebaseAuth.instance.signOut();
                       },
                       onOpenAdminChat: openAdminChat,
                       onOpenNotifications: openNotifications,

@@ -58,8 +58,33 @@ function mapOsmCategory(tags: Record<string, string>): PlaceCategory {
   return 'OTHER';
 }
 
+function getCourierPresence(c: TrackerCourier, nowMs: number): {
+  state: 'LIVE' | 'STALE' | 'LOST' | 'OFFLINE';
+  agoText: string;
+} {
+  const sec = c.lastSeenAt?.seconds;
+  if (!sec) {
+    return { state: c.isOnline ? 'STALE' : 'OFFLINE', agoText: 'Belum ada sinyal' };
+  }
+  const ageSec = Math.max(0, Math.floor((nowMs - sec * 1000) / 1000));
+  const agoText =
+    ageSec < 15
+      ? 'Baru saja'
+      : ageSec < 60
+        ? `${ageSec} dtk lalu`
+        : ageSec < 3600
+          ? `${Math.floor(ageSec / 60)} mnt lalu`
+          : `${Math.floor(ageSec / 3600)} jam lalu`;
+
+  if (!c.isOnline) return { state: 'OFFLINE', agoText };
+  if (ageSec <= 120) return { state: 'LIVE', agoText };
+  if (ageSec <= 300) return { state: 'STALE', agoText };
+  return { state: 'LOST', agoText };
+}
+
 export default function TrackerPage() {
   const [couriers, setCouriers] = useState<TrackerCourier[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [orders, setOrders] = useState<OrderDoc[]>([]);
   const [customPlaces, setCustomPlaces] = useState<MapPlace[]>([]);
   const [osmPlaces, setOsmPlaces] = useState<MapPlace[]>([]);
@@ -84,7 +109,9 @@ export default function TrackerPage() {
   const simCancelRef = useRef(false);
 
   useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
     return () => {
+      clearInterval(t);
       simCancelRef.current = true;
       if (simTimerRef.current) clearTimeout(simTimerRef.current);
     };
@@ -288,8 +315,32 @@ export default function TrackerPage() {
     if (o.courierId) orderByCourier.set(o.courierId, o);
   }
 
-  const visibleCouriers = onlyOnline ? couriers.filter((c) => c.isOnline) : couriers;
-  const onlineCount = couriers.filter((c) => c.isOnline).length;
+  const effectiveCouriers = useMemo(
+    () =>
+      couriers.map((c) => {
+        const p = getCourierPresence(c, nowMs);
+        // Kurir dengan sinyal terputus > 5 menit dianggap offline di peta & hitungan online
+        return { ...c, isOnline: c.isOnline && p.state !== 'LOST' };
+      }),
+    [couriers, nowMs],
+  );
+
+  const visibleCouriers = onlyOnline
+    ? effectiveCouriers.filter((c) => c.isOnline)
+    : effectiveCouriers;
+  const onlineCount = effectiveCouriers.filter((c) => c.isOnline).length;
+
+  async function forceSetOffline(courierId: string, name: string) {
+    try {
+      await updateDoc(doc(getFirebaseDb(), 'couriers', courierId), {
+        isOnline: false,
+        updatedAt: serverTimestamp(),
+      });
+      setMsg(`Status ${name} berhasil diubah menjadi OFFLINE.`);
+    } catch {
+      setMsg(`Gagal mengubah status ${name}.`);
+    }
+  }
 
   const allPlaces = useMemo(() => [...customPlaces, ...osmPlaces], [customPlaces, osmPlaces]);
   const filteredPlaces = useMemo(() => {
@@ -681,6 +732,8 @@ export default function TrackerPage() {
                 <div className="py-8 text-center text-xs text-zinc-400">Tidak ada kurir.</div>
               )}
               {visibleCouriers.map((c) => {
+                const rawCourier = couriers.find((x) => x.id === c.id) ?? c;
+                const presence = getCourierPresence(rawCourier, nowMs);
                 const ord = orderByCourier.get(c.id);
                 const hasGps = typeof c.lastLat === 'number' && typeof c.lastLng === 'number';
                 return (
@@ -693,7 +746,7 @@ export default function TrackerPage() {
                       hasGps ? 'cursor-pointer' : 'opacity-75'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="font-semibold text-[#111111]">
                         {c.vehicleType === 'CAR' ? '🚗 ' : '🛵 '}
                         {c.name}
@@ -702,17 +755,49 @@ export default function TrackerPage() {
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           ord
                             ? 'bg-[#d32f2f] text-white'
-                            : c.isOnline
+                            : presence.state === 'LIVE'
                               ? 'bg-green-100 text-green-700'
-                              : 'bg-zinc-100 text-zinc-500'
+                              : presence.state === 'STALE'
+                                ? 'bg-amber-100 text-amber-800'
+                                : presence.state === 'LOST'
+                                  ? 'bg-red-100 text-red-700'
+                                  : 'bg-zinc-100 text-zinc-500'
                         }`}
                       >
-                        {ord ? 'ANTAR' : c.isOnline ? 'ONLINE' : 'OFFLINE'}
+                        {ord
+                          ? 'ANTAR'
+                          : presence.state === 'LIVE'
+                            ? 'ONLINE'
+                            : presence.state === 'STALE'
+                              ? 'SINYAL LEMAH'
+                              : presence.state === 'LOST'
+                                ? 'TERPUTUS'
+                                : 'OFFLINE'}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-xs text-zinc-500">
-                      {c.plate || '-'} • {c.phone}
+                    <div className="mt-0.5 flex items-center justify-between text-xs text-zinc-500">
+                      <span>
+                        {c.plate || '-'} • {c.phone}
+                      </span>
+                      <span className="text-[10px] font-medium text-zinc-400">
+                        {presence.agoText}
+                      </span>
                     </div>
+                    {presence.state === 'LOST' && (
+                      <div className="mt-1.5 flex items-center justify-between rounded bg-red-50 px-2 py-1 text-[11px] text-red-800">
+                        <span>APK tidak merespons &gt; 5 mnt</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void forceSetOffline(c.id, c.name);
+                          }}
+                          className="font-bold underline"
+                        >
+                          Set Offline
+                        </button>
+                      </div>
+                    )}
                     {ord && (
                       <div className="mt-1.5 rounded bg-zinc-900 px-2 py-1 text-[11px] text-white">
                         {ord.code} • {STATUS_LABEL[ord.status] ?? ord.status}
