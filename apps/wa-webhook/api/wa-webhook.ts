@@ -737,10 +737,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .catch(() => {});
 
     const replyText = isCharter
-      ? `Baik Kak, permintaan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nAdmin GasTech akan segera menghubungi Kakak lewat WhatsApp ini untuk mencocokkan jadwal antar-jemput, lama carteran (harian/mingguan/bulanan), kendaraan (Motor/Mobil), serta tarif kesepakatan ya Kak. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`
+      ? `Baik Kak, permintaan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nAdmin GasTech akan segera menghubungi Kakak lewat WhatsApp untuk mencocokkan jadwal antar-jemput, lama carteran (harian/mingguan/bulanan), kendaraan (Motor/Mobil), serta tarif kesepakatan ya Kak. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`
       : onlineCount > 0
-        ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready (*${onlineCount} kurir online*). Kurir kami akan segera menghubungi Kakak lewat WhatsApp ini untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
-        : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp ini. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
+        ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready. Kurir kami akan segera menghubungi Kakak lewat WhatsApp untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
+        : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
 
     if (isMetaPayload) {
       await sendMetaOrderButtons(customerWa, replyText, code);
