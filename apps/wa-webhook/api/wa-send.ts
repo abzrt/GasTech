@@ -437,7 +437,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // Mode khusus 3: Kurir menekan "Sampai di Tujuan" -> kirim rincian nota + barcode QRIS kurir otomatis
+  // Mode khusus 3: Order dibatalkan Admin via web -> balas maaf kurir sedang off / belum tersedia
+  if (body.action === 'order-cancelled' && body.orderId) {
+    try {
+      const { db } = initFirebase();
+      const orderSnap = await db.collection('orders').doc(String(body.orderId)).get();
+      if (!orderSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+      }
+      const o = orderSnap.data() ?? {};
+      const customerWa = normalizeWa(String(o.customerWa ?? ''));
+      if (customerWa.length < 9) {
+        return res.status(400).json({ ok: false, error: 'Nomor WA pelanggan tidak valid.' });
+      }
+
+      const code = String(o.code ?? '-');
+      const msgText =
+        `Maaf Kak 🙏 saat ini kurir *GasTech Nunukan* sedang off / belum tersedia sehingga pesanan *${code}* belum dapat diproses.\n\n` +
+        `Pesanan kami batalkan agar Kakak tidak menunggu terlalu lama. Silakan coba pesan kembali beberapa saat lagi ya Kak! 🛵`;
+
+      if (metaCfg.enabled) {
+        const metaRes = await sendMetaCloudMessage({
+          token: metaCfg.token,
+          phoneNumberId: metaCfg.phoneNumberId,
+          target: customerWa,
+          message: msgText,
+        });
+        if (!metaRes.ok) {
+          return res.status(502).json({ ok: false, error: 'Gagal kirim notif CANCELLED', data: metaRes.data });
+        }
+        return res.status(200).json({ ok: true, provider: 'meta-cloud-api', data: metaRes.data });
+      }
+      const fonnteRes = await sendFonnteMessage({ token: fonnteToken, target: customerWa, message: msgText });
+      return res.status(fonnteRes.ok ? 200 : 502).json({ ok: fonnteRes.ok, data: fonnteRes.data });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengirim notif batal',
+      });
+    }
+  }
+
+  // Mode khusus 4: Kurir menekan "Sampai di Tujuan" -> kirim rincian nota + barcode QRIS kurir otomatis
   if (body.action === 'order-arrived' && body.orderId) {
     try {
       const { db } = initFirebase();

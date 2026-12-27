@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase';
 import {
   calcCommission,
   haversineKm,
@@ -531,6 +531,38 @@ export default function OrdersPage() {
       status: 'CANCELLED',
       updatedAt: serverTimestamp(),
     });
+    await syncPublicTracking({
+      code: order.code,
+      status: 'CANCELLED',
+      serviceType: order.serviceType,
+      areaName: order.areaName,
+      courierName: order.courierName ?? null,
+    });
+
+    // Kirim balasan WA otomatis via bot bahwa kurir sedang off / belum tersedia
+    const base = (settings.waGatewayUrl ?? 'https://gastech-wa-webhook.vercel.app')
+      .trim()
+      .replace(/\/+$/, '');
+    if (base && order.customerWa) {
+      try {
+        const idToken = await getFirebaseAuth().currentUser?.getIdToken();
+        const res = await fetch(`${base}/api/wa-send`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken ?? ''}`,
+          },
+          body: JSON.stringify({ action: 'order-cancelled', orderId: order.id }),
+        });
+        if (res.ok) {
+          setActionMsg(`Order ${order.code} dibatalkan & notifikasi WA kurir sedang off terkirim ke customer.`);
+          return;
+        }
+      } catch {
+        // Abaikan jika WA Gateway tidak terjangkau
+      }
+    }
+    setActionMsg(`Order ${order.code} dibatalkan.`);
   }
 
   const filteredOrders = orders.filter((o) => {
