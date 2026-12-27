@@ -9,10 +9,15 @@
   --font-display: var(--font-space), 'Space Grotesk', var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
 
+html {
+  font-size: 95%;
+}
+
 html,
 body {
   background: #f4f4f5;
   color: var(--color-ink);
+  overflow-x: hidden;
 }
 
 @view-transition {
