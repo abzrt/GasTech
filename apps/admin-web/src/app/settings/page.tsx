@@ -37,13 +37,13 @@ export default function SettingsPage() {
       };
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
       if (!json.configured) {
-        setWaStatus(`⚠️ ${json.reason || 'FONNTE_TOKEN belum diset di Vercel.'}`);
+        setWaStatus(`⚠️ ${json.reason || 'Token WA Gateway belum diset di Vercel.'}`);
       } else if (json.connected) {
         setWaStatus(
-          `✅ Fonnte Terhubung (${json.name || json.device || 'Device Aktif'}${json.quota != null ? ` • Kuota: ${json.quota}` : ''})`,
+          `✅ WA Gateway Terhubung (${json.name || json.device || 'Aktif'}${json.quota != null ? ` • ${json.quota}` : ''})`,
         );
       } else {
-        setWaStatus('⚠️ Perangkat Fonnte belum terhubung. Scan QR di dashboard fonnte.com.');
+        setWaStatus('⚠️ WA Gateway belum terhubung. Periksa konfigurasi di Meta Developer / Vercel.');
       }
     } catch (err) {
       setWaStatus(`❌ Gagal cek koneksi: ${err instanceof Error ? err.message : 'Error'}`);
@@ -72,7 +72,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           to: target,
           message:
-            '✅ Tes koneksi *GasTech WA Gateway (Fonnte)* berhasil! Broadcast promo & notifikasi otomatis siap digunakan.',
+            '✅ Tes koneksi *GasTech WA Gateway (Meta Cloud API)* berhasil! Notifikasi & bot otomatis siap digunakan.',
         }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };
@@ -168,16 +168,16 @@ export default function SettingsPage() {
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 space-y-2.5">
           <div>
             <label className="mb-1 block text-xs font-semibold text-zinc-800">
-              URL WA Gateway — Fonnte (Vercel)
+              URL WA Gateway — Meta Cloud API (Vercel)
             </label>
             <input
               value={data.waGatewayUrl ?? ''}
               onChange={(e) => setData({ ...data, waGatewayUrl: e.target.value })}
-              placeholder="https://gastech-wa.vercel.app"
+              placeholder="https://gastech-wa-webhook.vercel.app"
               className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
             />
             <p className="mt-1 text-[11px] text-zinc-500">
-              Dipakai untuk kirim broadcast promo otomatis ke customer via Fonnte API.
+              Dipakai untuk bot order, nota + QRIS otomatis, dan kirim pesan via WhatsApp Cloud API (Meta).
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -187,7 +187,7 @@ export default function SettingsPage() {
               onClick={() => void checkFonnteStatus()}
               className="cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#111111] hover:bg-zinc-100 disabled:opacity-60"
             >
-              {waBusy ? 'Memeriksa...' : 'Cek Koneksi Fonnte'}
+              {waBusy ? 'Memeriksa...' : 'Cek Koneksi WA Gateway'}
             </button>
             <button
               type="button"

@@ -347,7 +347,7 @@ export default function BroadcastsPage() {
   async function onAutoSendFonnte() {
     const base = waGatewayUrl.replace(/\/+$/, '');
     if (!base) {
-      setError('Atur "URL WA Gateway — Fonnte (Vercel)" terlebih dahulu di menu Pengaturan.');
+      setError('Atur "URL WA Gateway — Meta Cloud API (Vercel)" terlebih dahulu di menu Pengaturan.');
       return;
     }
     if (!uMessage.trim()) {
@@ -367,7 +367,7 @@ export default function BroadcastsPage() {
 
     if (
       !window.confirm(
-        `Kirim pesan otomatis via Fonnte ke ${recipients.length} pelanggan dengan jeda aman 4–7 detik per pesan?`,
+        `Kirim pesan otomatis via WA Gateway ke ${recipients.length} pelanggan dengan jeda aman 4–7 detik per pesan?`,
       )
     ) {
       return;
@@ -899,7 +899,7 @@ export default function BroadcastsPage() {
                       className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
                     >
                       <Send className="h-3.5 w-3.5" />
-                      Kirim Otomatis (Fonnte)
+                      Kirim Otomatis (WA Gateway)
                     </button>
                   )}
                   <button
