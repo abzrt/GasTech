@@ -3122,11 +3122,12 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   icon: const Icon(Icons.my_location, size: 16, color: Colors.blue),
                   label: const Text('Kirim Lokasi'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _uploadingPhoto ? null : _uploadProofPhoto,
-                  icon: const Icon(Icons.camera_alt, size: 16),
-                  label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Foto Bukti (${photos.length})'),
-                ),
+                if (_serviceType == 'SEND' || _serviceType == 'SHOP')
+                  OutlinedButton.icon(
+                    onPressed: _uploadingPhoto ? null : _uploadProofPhoto,
+                    icon: const Icon(Icons.camera_alt, size: 16),
+                    label: Text(_uploadingPhoto ? 'Mengunggah...' : 'Foto Bukti (${photos.length})'),
+                  ),
                 OutlinedButton(
                   onPressed: () => setState(() => _editingCustom = !_editingCustom),
                   child: Text(_editingCustom ? 'Tutup Edit' : 'Custom Order'),
@@ -3134,49 +3135,53 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
               ],
             ),
 
-            // Tombol Navigasi Google Maps 1-Klik
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => openGoogleMapsNav(
-                      o['pickupLat'],
-                      o['pickupLng'],
-                      (o['pickupAddress'] ?? '').toString(),
-                    ),
-                    icon: const Icon(Icons.navigation, size: 16, color: GasTechColors.red),
-                    label: Text(
-                      _serviceType == 'SHOP'
-                          ? 'Rute Toko'
-                          : _serviceType == 'SEND'
-                              ? 'Rute Pengirim'
-                              : 'Rute Jemput',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => openGoogleMapsNav(
-                      o['dropoffLat'],
-                      o['dropoffLng'],
-                      (o['dropoffAddress'] ?? '').toString(),
-                    ),
-                    icon: const Icon(Icons.flag, size: 16, color: GasTechColors.red),
-                    label: Text(
-                      _serviceType == 'SHOP'
-                          ? 'Rute Antar'
-                          : _serviceType == 'SEND'
-                              ? 'Rute Penerima'
-                              : 'Rute Tujuan',
-                      style: const TextStyle(fontSize: 12),
+            // Tombol Navigasi Google Maps 1-Klik (hanya untuk non-RIDE & jika alamat asli sudah diisi)
+            if (_serviceType != 'RIDE' &&
+                !(o['pickupAddress'] ?? '').toString().toLowerCase().contains('konfirmasi via wa') &&
+                !(o['dropoffAddress'] ?? '').toString().toLowerCase().contains('konfirmasi via wa')) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => openGoogleMapsNav(
+                        o['pickupLat'],
+                        o['pickupLng'],
+                        (o['pickupAddress'] ?? '').toString(),
+                      ),
+                      icon: const Icon(Icons.navigation, size: 16, color: GasTechColors.red),
+                      label: Text(
+                        _serviceType == 'SHOP'
+                            ? 'Rute Toko'
+                            : _serviceType == 'SEND'
+                                ? 'Rute Pengirim'
+                                : 'Rute Jemput',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => openGoogleMapsNav(
+                        o['dropoffLat'],
+                        o['dropoffLng'],
+                        (o['dropoffAddress'] ?? '').toString(),
+                      ),
+                      icon: const Icon(Icons.flag, size: 16, color: GasTechColors.red),
+                      label: Text(
+                        _serviceType == 'SHOP'
+                            ? 'Rute Antar'
+                            : _serviceType == 'SEND'
+                                ? 'Rute Penerima'
+                                : 'Rute Tujuan',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
 
             if (_editingCustom) ...[
               const SizedBox(height: 10),
