@@ -2610,6 +2610,23 @@ class ActiveOrderCard extends StatefulWidget {
   State<ActiveOrderCard> createState() => _ActiveOrderCardState();
 }
 
+class _ShopItemInput {
+  _ShopItemInput({String name = '', int qty = 1, int estPrice = 0})
+      : nameCtrl = TextEditingController(text: name),
+        qtyCtrl = TextEditingController(text: '${qty < 1 ? 1 : qty}'),
+        priceCtrl = TextEditingController(text: estPrice > 0 ? '$estPrice' : '');
+
+  final TextEditingController nameCtrl;
+  final TextEditingController qtyCtrl;
+  final TextEditingController priceCtrl;
+
+  void dispose() {
+    nameCtrl.dispose();
+    qtyCtrl.dispose();
+    priceCtrl.dispose();
+  }
+}
+
 class _ActiveOrderCardState extends State<ActiveOrderCard> {
   String _selectedMethod = 'CASH';
   bool _useBackupAdminQris = false;
@@ -2617,6 +2634,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   bool _uploadingPhoto = false;
   bool _editingCustom = false;
   final Set<int> _checkedItems = {};
+  final List<_ShopItemInput> _shopItems = [];
 
   late String _serviceType;
   late TextEditingController _pickupCtrl;
@@ -2635,10 +2653,55 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
     _fareCtrl = TextEditingController(text: '${o['fare'] ?? 10000}');
     _shoppingCtrl = TextEditingController(text: '${o['shoppingTotal'] ?? 0}');
     _noteCtrl = TextEditingController(text: (o['note'] ?? '').toString());
+    final existingItems = (o['items'] as List?) ?? [];
+    for (final raw in existingItems) {
+      if (raw is Map) {
+        _shopItems.add(
+          _ShopItemInput(
+            name: (raw['name'] ?? '').toString(),
+            qty: ((raw['qty'] ?? 1) as num).round(),
+            estPrice: ((raw['estPrice'] ?? 0) as num).round(),
+          ),
+        );
+      }
+    }
+    if (_serviceType == 'SHOP' && _shopItems.isEmpty) {
+      _shopItems.add(_ShopItemInput());
+    }
+  }
+
+  void _recalcShoppingFromItems() {
+    var total = 0;
+    for (final item in _shopItems) {
+      final q = int.tryParse(item.qtyCtrl.text.trim()) ?? 1;
+      final p = int.tryParse(item.priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+      total += (q < 1 ? 1 : q) * p;
+    }
+    _shoppingCtrl.text = '$total';
+  }
+
+  List<Map<String, dynamic>> _buildCleanItems() {
+    if (_serviceType != 'SHOP') return [];
+    final out = <Map<String, dynamic>>[];
+    for (final item in _shopItems) {
+      final name = item.nameCtrl.text.trim();
+      if (name.isEmpty) continue;
+      final q = int.tryParse(item.qtyCtrl.text.trim()) ?? 1;
+      final p = int.tryParse(item.priceCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+      out.add({
+        'name': name,
+        'qty': q < 1 ? 1 : q,
+        'estPrice': p < 0 ? 0 : p,
+      });
+    }
+    return out;
   }
 
   @override
   void dispose() {
+    for (final item in _shopItems) {
+      item.dispose();
+    }
     _pickupCtrl.dispose();
     _dropoffCtrl.dispose();
     _fareCtrl.dispose();
@@ -2705,7 +2768,10 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
     try {
       final db = FirebaseFirestore.instance;
       final fare = int.tryParse(_fareCtrl.text.trim()) ?? (widget.order['fare'] ?? 10000) as int;
-      final shopping = int.tryParse(_shoppingCtrl.text.trim()) ?? 0;
+      final cleanItems = _buildCleanItems();
+      final shopping = _serviceType == 'SHOP'
+          ? (int.tryParse(_shoppingCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+          : 0;
       var commPct = 10.0;
       try {
         final sSnap = await db.collection('settings').doc('app').get();
@@ -2722,6 +2788,7 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
         'dropoffAddress': _dropoffCtrl.text.trim().isEmpty ? '-' : _dropoffCtrl.text.trim(),
         'fare': fare,
         'shoppingTotal': shopping,
+        'items': cleanItems,
         'commission': commission,
         'courierNet': fare - commission,
         'note': _noteCtrl.text.trim(),
@@ -3098,26 +3165,137 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                         DropdownMenuItem(value: 'SHOP', child: Text('Jastip / Titip Beli')),
                         DropdownMenuItem(value: 'CHARTER', child: Text('Carteran / Antar Jemput Sekolah')),
                       ],
-                      onChanged: (v) => setState(() => _serviceType = v ?? 'RIDE'),
+                      onChanged: (v) => setState(() {
+                        _serviceType = v ?? 'RIDE';
+                        if (_serviceType == 'SHOP' && _shopItems.isEmpty) {
+                          _shopItems.add(_ShopItemInput());
+                        }
+                      }),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _pickupCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Alamat Jemput',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: _serviceType == 'SHOP'
+                            ? 'Lokasi Beli / Toko / Warung'
+                            : _serviceType == 'SEND'
+                                ? 'Alamat Ambil Barang / Pengirim'
+                                : _serviceType == 'CHARTER'
+                                    ? 'Alamat Jemput (Rumah)'
+                                    : 'Titik Jemput Penumpang',
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _dropoffCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Alamat Tujuan',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: _serviceType == 'SHOP'
+                            ? 'Alamat Antar Pelanggan'
+                            : _serviceType == 'SEND'
+                                ? 'Alamat Penerima Barang'
+                                : _serviceType == 'CHARTER'
+                                    ? 'Alamat Tujuan (Sekolah / Lokasi)'
+                                    : 'Alamat Tujuan Penumpang',
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
+                    if (_serviceType == 'SHOP') ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Daftar Pesanan Pelanggan',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => setState(() => _shopItems.add(_ShopItemInput())),
+                            icon: const Icon(Icons.add_circle_outline, size: 16),
+                            label: const Text('Tambah Item', style: TextStyle(fontSize: 11)),
+                            style: TextButton.styleFrom(
+                              foregroundColor: GasTechColors.red,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      for (var i = 0; i < _shopItems.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: TextField(
+                                  controller: _shopItems[i].nameCtrl,
+                                  decoration: InputDecoration(
+                                    hintText: 'Pesanan ${i + 1} (mis. Nasi Goreng)',
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: _shopItems[i].qtyCtrl,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (_) => setState(_recalcShoppingFromItems),
+                                  decoration: const InputDecoration(
+                                    hintText: 'Qty',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                    contentPadding:
+                                        EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                flex: 3,
+                                child: TextField(
+                                  controller: _shopItems[i].priceCtrl,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (_) => setState(_recalcShoppingFromItems),
+                                  decoration: const InputDecoration(
+                                    hintText: 'Harga Rp',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                    contentPadding:
+                                        EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              if (_shopItems.length > 1)
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 16, color: GasTechColors.red),
+                                  padding: const EdgeInsets.all(2),
+                                  constraints: const BoxConstraints(),
+                                  onPressed: () {
+                                    setState(() {
+                                      _shopItems[i].dispose();
+                                      _shopItems.removeAt(i);
+                                      _recalcShoppingFromItems();
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -3132,33 +3310,42 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _shoppingCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Belanja Jastip (Rp)',
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                        if (_serviceType == 'SHOP') ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _shoppingCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Total Belanja (Rp)',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _noteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Catatan Order',
-                        border: OutlineInputBorder(),
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: _serviceType == 'SHOP'
+                            ? 'Catatan Belanja (pedas, merek, dll.)'
+                            : _serviceType == 'SEND'
+                                ? 'Detail Barang & Penerima'
+                                : _serviceType == 'CHARTER'
+                                    ? 'Catatan Carteran (nama anak, jam, dll.)'
+                                    : 'Catatan Penumpang (patokan, dll.)',
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton(
                       onPressed: _busy ? null : _saveCustomDetails,
-                      child: const Text('Simpan Detail Custom Order'),
+                      child: const Text('Simpan Detail Order'),
                     ),
                   ],
                 ),
@@ -3166,10 +3353,14 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
             ],
 
             const SizedBox(height: 8),
-            Text('Jemput: ${o['pickupAddress'] ?? '-'}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              '${_serviceType == 'SHOP' ? 'Beli di' : _serviceType == 'SEND' ? 'Ambil di' : 'Jemput'}: ${o['pickupAddress'] ?? '-'}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text(
+              '${_serviceType == 'SHOP' ? 'Antar ke' : _serviceType == 'SEND' ? 'Kirim ke' : 'Tujuan'}: ${o['dropoffAddress'] ?? '-'}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             if ((o['note'] ?? '').toString().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
