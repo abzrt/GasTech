@@ -67,13 +67,6 @@ function buildWelcomeMenuText(timeoutMin: number): string {
   );
 }
 
-function buildSessionClosedText(timeoutMin: number): string {
-  return (
-    `Sesi chat otomatis ditutup karena belum ada pilihan layanan dalam ${timeoutMin} menit 🙏\n\n` +
-    `Jika Kakak ingin memesan layanan *GasTech Nunukan* nanti, silakan kirim pesan lagi kapan saja ya Kak!`
-  );
-}
-
 function detectServiceChoice(text: string): ServiceChoice | null {
   const clean = text.trim();
   const numMatch = clean.match(/^([1-5])(?:\s|[\.\-\)\:,]|$)/);
@@ -302,23 +295,6 @@ async function sendViaFonnte(
     return String(data.id);
   }
   return null;
-}
-
-async function cancelFonnteMessage(messageId: string): Promise<void> {
-  const token = (process.env.FONNTE_TOKEN ?? '').trim();
-  if (!token || !messageId) return;
-  const form = new URLSearchParams();
-  form.set('id', messageId);
-  await fetch('https://api.fonnte.com/delete-message', {
-    method: 'POST',
-    headers: {
-      Authorization: token,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: form.toString(),
-  }).catch((err) => {
-    console.error('Fonnte cancel scheduled error:', err);
-  });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -572,7 +548,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const sessionRef = db.collection('waSessions').doc(customerWa);
     const sessionSnap = await sessionRef.get();
     const sessionData = sessionSnap.exists ? (sessionSnap.data() ?? {}) : null;
-    const prevScheduledId = String(sessionData?.scheduledCloseId ?? '').trim();
     const prevExpiresAtMs = Number(sessionData?.expiresAtMs ?? 0);
     const hasActiveMenuSession =
       sessionData?.state === 'AWAITING_SERVICE' && prevExpiresAtMs > 0 && Date.now() <= prevExpiresAtMs;
@@ -590,10 +565,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Jika belum memilih layanan, ATAU membalas angka pendek setelah sesi sebelumnya kedaluwarsa -> kirim menu baru (tutup sesi diam-diam di DB)
     if (!selectedService || (isNumericOnlyChoice && isSessionExpired)) {
-      if (isFonntePayload && prevScheduledId && !isSessionExpired) {
-        await cancelFonnteMessage(prevScheduledId);
-      }
-
       const menuText =
         isSessionExpired && isNumericOnlyChoice
           ? `⏳ Sesi sebelumnya sudah berakhir ya Kak. Silakan pilih ulang layanan di bawah ini:\n\n` +
@@ -628,10 +599,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ replies: [{ message: menuText }] });
     }
 
-    // Pelanggan memilih layanan tepat waktu -> batalkan jadwal pesan penutupan sesi di Fonnte
-    if (isFonntePayload && prevScheduledId) {
-      await cancelFonnteMessage(prevScheduledId);
-    }
+    // Pelanggan memilih layanan tepat waktu -> tandai sesi selesai
     await sessionRef
       .set(
         {

@@ -1,7 +1,6 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -17,7 +16,6 @@ export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseCon
 let _app: FirebaseApp | null = null;
 let _auth: Auth | null = null;
 let _db: Firestore | null = null;
-let _storage: FirebaseStorage | null = null;
 
 function ensureApp(): FirebaseApp {
   if (!_app) {
@@ -31,7 +29,6 @@ function ensureApp(): FirebaseApp {
 
 export const getFirebaseAuth = () => (_auth ??= getAuth(ensureApp()));
 export const getFirebaseDb = () => (_db ??= getFirestore(ensureApp()));
-export const getFirebaseStorage = () => (_storage ??= getStorage(ensureApp()));
 
 /**
  * Buat akun Firebase Auth untuk kurir tanpa mengeluarkan sesi login admin
