@@ -183,7 +183,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (metaCfg.enabled) {
       try {
         const resp = await fetch(
-          `https://graph.facebook.com/${META_API_VERSION}/${metaCfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,account_id`,
+          `https://graph.facebook.com/${META_API_VERSION}/${metaCfg.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`,
           { headers: { Authorization: `Bearer ${metaCfg.token}` } },
         );
         const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
@@ -191,9 +191,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         // Pastikan WABA (WhatsApp Business Account) otomatis berlangganan webhook ke App ini
         let webhookSubscribed: boolean | null = null;
-        let wabaId = String(json.account_id ?? process.env.META_WA_WABA_ID ?? '').trim();
+        let wabaId = String(process.env.META_WA_WABA_ID ?? '').trim();
 
-        // Fallback: ambil WABA ID dari daftar bisnis jika account_id tidak dikembalikan
+        // Ambil WABA ID otomatis dari granular_scopes milik System User Token
         if (ok && !wabaId) {
           const debugResp = await fetch(
             `https://graph.facebook.com/${META_API_VERSION}/debug_token?input_token=${encodeURIComponent(metaCfg.token)}`,
