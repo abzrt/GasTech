@@ -311,7 +311,133 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     imageUrl?: string;
   };
 
-  // Mode khusus: Kurir menekan "Sampai di Tujuan" -> kirim rincian nota + barcode QRIS kurir otomatis
+  // Mode khusus 1: Kurir menerima order (ACCEPTED) -> kirim info nama kurir, kendaraan & link tracking
+  if (body.action === 'order-accepted' && body.orderId) {
+    try {
+      const { db } = initFirebase();
+      const orderSnap = await db.collection('orders').doc(String(body.orderId)).get();
+      if (!orderSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+      }
+      const o = orderSnap.data() ?? {};
+      const customerWa = normalizeWa(String(o.customerWa ?? ''));
+      if (customerWa.length < 9) {
+        return res.status(400).json({ ok: false, error: 'Nomor WA pelanggan tidak valid.' });
+      }
+
+      const courierUid = String(o.courierId ?? caller.uid ?? '').trim();
+      let courierName = String(o.courierName ?? 'Kurir GasTech');
+      let courierPlate = '';
+      let courierVehicleName = '';
+      let courierPhone = '';
+      if (courierUid) {
+        const cSnap = await db.collection('couriers').doc(courierUid).get();
+        if (cSnap.exists) {
+          const cd = cSnap.data() ?? {};
+          if (cd.name) courierName = String(cd.name);
+          if (cd.plate) courierPlate = String(cd.plate);
+          if (cd.vehicleName) courierVehicleName = String(cd.vehicleName);
+          if (cd.phone) courierPhone = String(cd.phone);
+        }
+      }
+
+      const code = String(o.code ?? '-');
+      const svcLabel = SERVICE_LABEL[String(o.serviceType ?? 'RIDE')] ?? 'Kurir GasTech';
+      const vehicleTypeLabel = o.vehicleType === 'CAR' ? 'Mobil' : 'Motor';
+      const vehicleDesc = [vehicleTypeLabel, courierVehicleName, courierPlate ? `(${courierPlate})` : '']
+        .filter(Boolean)
+        .join(' ');
+
+      const lines = [
+        `🛵 *KURIR DITEMUKAN!*`,
+        `Pesanan *${code}* (${svcLabel}) sudah diterima oleh kurir GasTech:`,
+        ``,
+        `• Kurir: *${courierName}*`,
+        `• Kendaraan: ${vehicleDesc}`,
+        ...(courierPhone ? [`• WA Kurir: ${courierPhone}`] : []),
+        ``,
+        `Kurir sedang bersiap menghubungi Kakak lewat WhatsApp ya. 🙏`,
+        `📍 Lacak posisi kurir realtime:`,
+        `https://gastech.my.id/track?code=${code}`,
+      ];
+      const msgText = lines.join('\n');
+
+      if (metaCfg.enabled) {
+        const metaRes = await sendMetaCloudMessage({
+          token: metaCfg.token,
+          phoneNumberId: metaCfg.phoneNumberId,
+          target: customerWa,
+          message: msgText,
+        });
+        if (!metaRes.ok) {
+          return res.status(502).json({ ok: false, error: 'Gagal kirim notif ACCEPTED', data: metaRes.data });
+        }
+        return res.status(200).json({ ok: true, provider: 'meta-cloud-api', data: metaRes.data });
+      }
+      const fonnteRes = await sendFonnteMessage({ token: fonnteToken, target: customerWa, message: msgText });
+      return res.status(fonnteRes.ok ? 200 : 502).json({ ok: fonnteRes.ok, data: fonnteRes.data });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengirim notif kurir diterima',
+      });
+    }
+  }
+
+  // Mode khusus 2: Order selesai & lunas (COMPLETED) -> ucapan terima kasih + link rating bintang
+  if (body.action === 'order-completed' && body.orderId) {
+    try {
+      const { db } = initFirebase();
+      const orderSnap = await db.collection('orders').doc(String(body.orderId)).get();
+      if (!orderSnap.exists) {
+        return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+      }
+      const o = orderSnap.data() ?? {};
+      const customerWa = normalizeWa(String(o.customerWa ?? ''));
+      if (customerWa.length < 9) {
+        return res.status(400).json({ ok: false, error: 'Nomor WA pelanggan tidak valid.' });
+      }
+
+      const code = String(o.code ?? '-');
+      const courierName = String(o.courierName ?? 'Kurir GasTech');
+      const payment = (o.payment ?? {}) as Record<string, unknown>;
+      const total = Number(payment.amount ?? Number(o.fare ?? 0) + Number(o.shoppingTotal ?? 0));
+      const method = String(payment.method ?? 'CASH');
+
+      const msgText = [
+        `🎉 *PESANAN SELESAI & LUNAS!*`,
+        `Terima kasih telah menggunakan *GasTech Nunukan* (Kode: *${code}*) 🙏`,
+        ``,
+        `• Total Bayar: *${formatRupiah(total)}* (${method})`,
+        `• Kurir: ${courierName}`,
+        ``,
+        `⭐ Bantu kami jadi lebih baik dengan memberi *Rating Bintang* untuk kurir di:`,
+        `https://gastech.my.id/track?code=${code}`,
+      ].join('\n');
+
+      if (metaCfg.enabled) {
+        const metaRes = await sendMetaCloudMessage({
+          token: metaCfg.token,
+          phoneNumberId: metaCfg.phoneNumberId,
+          target: customerWa,
+          message: msgText,
+        });
+        if (!metaRes.ok) {
+          return res.status(502).json({ ok: false, error: 'Gagal kirim notif COMPLETED', data: metaRes.data });
+        }
+        return res.status(200).json({ ok: true, provider: 'meta-cloud-api', data: metaRes.data });
+      }
+      const fonnteRes = await sendFonnteMessage({ token: fonnteToken, target: customerWa, message: msgText });
+      return res.status(fonnteRes.ok ? 200 : 502).json({ ok: fonnteRes.ok, data: fonnteRes.data });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengirim notif selesai',
+      });
+    }
+  }
+
+  // Mode khusus 3: Kurir menekan "Sampai di Tujuan" -> kirim rincian nota + barcode QRIS kurir otomatis
   if (body.action === 'order-arrived' && body.orderId) {
     try {
       const { db } = initFirebase();

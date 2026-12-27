@@ -129,6 +129,40 @@ Future<void> shareMyGpsToCustomerWa(
   }
 }
 
+Future<bool> sendOrderEventWa(String orderId, String action) async {
+  try {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null || token.isEmpty) return false;
+
+    var baseUrl = 'https://gastech-wa-webhook.vercel.app';
+    try {
+      final sSnap = await FirebaseFirestore.instance.collection('settings').doc('app').get();
+      final cfgUrl = (sSnap.data()?['waGatewayUrl'] ?? '').toString().trim();
+      if (cfgUrl.startsWith('http://') || cfgUrl.startsWith('https://')) {
+        baseUrl = cfgUrl;
+      }
+    } catch (_) {}
+    baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), '');
+
+    final resp = await http
+        .post(
+          Uri.parse('$baseUrl/api/wa-send'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'action': action,
+            'orderId': orderId,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    return resp.statusCode >= 200 && resp.statusCode < 300;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<void> openCustomerWa(String waNumber, String orderCode, String courierName) async {
   final phone = normalizeWa(waNumber);
   if (phone.isEmpty) return;
@@ -1375,8 +1409,10 @@ class _OrdersTab extends StatelessWidget {
         courierPlate: profile['plate']?.toString(),
         courierPhotoUrl: profile['photoUrl']?.toString(),
       );
+      // Kirim notifikasi WA otomatis ke customer bahwa kurir sudah ditemukan
+      unawaited(sendOrderEventWa(orderId, 'order-accepted'));
       messenger.showSnackBar(
-        const SnackBar(content: Text('Order diterima! Silakan hubungi pelanggan lewat tombol WA.')),
+        const SnackBar(content: Text('Order diterima! Notif kurir dikirim otomatis ke WA pelanggan.')),
       );
     } catch (e) {
       messenger.showSnackBar(
@@ -2833,44 +2869,14 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
   }
 
   Future<void> _sendAutoArrivedReceiptWa() async {
-    try {
-      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-      if (token == null || token.isEmpty) return;
-
-      var baseUrl = 'https://gastech-wa-webhook.vercel.app';
-      try {
-        final sSnap = await FirebaseFirestore.instance.collection('settings').doc('app').get();
-        final cfgUrl = (sSnap.data()?['waGatewayUrl'] ?? '').toString().trim();
-        if (cfgUrl.startsWith('http://') || cfgUrl.startsWith('https://')) {
-          baseUrl = cfgUrl;
-        }
-      } catch (_) {}
-      baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), '');
-
-      final resp = await http
-          .post(
-            Uri.parse('$baseUrl/api/wa-send'),
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-            body: jsonEncode({
-              'action': 'order-arrived',
-              'orderId': widget.orderId,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (mounted && resp.statusCode >= 200 && resp.statusCode < 300) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Nota & barcode QRIS otomatis dikirim ke WA pelanggan!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (_) {
-      // Jangan menghambat alur status kurir jika WA Gateway sedang sibuk
+    final ok = await sendOrderEventWa(widget.orderId, 'order-arrived');
+    if (mounted && ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nota & barcode QRIS otomatis dikirim ke WA pelanggan!'),
+          backgroundColor: Colors.green,
+        ),
+      );
     }
   }
 
@@ -2992,6 +2998,8 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
         courierId: widget.uid,
         courierName: widget.courierName,
       );
+      // Kirim ucapan terima kasih + link rating bintang otomatis ke WA customer
+      unawaited(sendOrderEventWa(widget.orderId, 'order-completed'));
 
       if (mounted) {
         messenger.showSnackBar(

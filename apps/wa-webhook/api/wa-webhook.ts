@@ -116,9 +116,63 @@ async function markMetaRead(messageId: string): Promise<void> {
         messaging_product: 'whatsapp',
         status: 'read',
         message_id: messageId,
+        typing_indicator: { type: 'text' },
       }),
     },
   ).catch(() => {});
+}
+
+async function sendMetaOrderButtons(
+  to: string,
+  bodyText: string,
+  orderCode: string,
+): Promise<boolean> {
+  const meta = getMetaConfig();
+  if (!meta.enabled) return false;
+  const resp = await fetch(
+    `https://graph.facebook.com/${META_API_VERSION}/${meta.phoneNumberId}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${meta.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: bodyText },
+          footer: { text: 'GasTech Nunukan • by Tech Solution' },
+          action: {
+            buttons: [
+              {
+                type: 'reply',
+                reply: { id: `CEK_${orderCode}`, title: '📍 Cek Status' },
+              },
+              {
+                type: 'reply',
+                reply: { id: `BATAL_${orderCode}`, title: '❌ Batalkan' },
+              },
+            ],
+          },
+        },
+      }),
+    },
+  ).catch((err) => {
+    console.error('Meta WA buttons network error:', err);
+    return null;
+  });
+  if (!resp || !resp.ok) {
+    if (resp) {
+      const errBody = await resp.text().catch(() => '');
+      console.error('Meta WA buttons failed, fallback to text:', resp.status, errBody);
+    }
+    return sendMetaText(to, bodyText);
+  }
+  return true;
 }
 
 async function sendMetaText(to: string, text: string): Promise<boolean> {
@@ -412,8 +466,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const db = getDb();
 
-    // Perintah cepat: CEK GT-xxxx untuk melacak status pesanan via WA
-    const cekMatch = message.match(/\b(?:cek|lacak|status)\s+(GT-\d{3,6})\b/i);
+    // Perintah cepat: CEK GT-xxxx (atau klik tombol 📍 Cek Status)
+    const cekMatch = message.match(/\b(?:cek|lacak|status)[\s_]+(GT-\d{3,6})\b/i);
     if (cekMatch) {
       const targetCode = cekMatch[1].toUpperCase();
       const trackSnap = await db.collection('publicTracking').doc(targetCode).get();
@@ -434,6 +488,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       await replyUser(replyText);
       return res.status(200).json({ replies: [{ message: replyText }] });
+    }
+
+    // Perintah cepat: BATAL GT-xxxx (atau klik tombol ❌ Batalkan) — hanya sebelum diambil kurir
+    const batalMatch = message.match(/\bbatal[\s_]+(GT-\d{3,6})\b/i);
+    if (batalMatch) {
+      const targetCode = batalMatch[1].toUpperCase();
+      const orderSnap = await db
+        .collection('orders')
+        .where('customerWa', '==', customerWa)
+        .limit(20)
+        .get();
+      const targetDoc = orderSnap.docs.find(
+        (d) => String(d.data()?.code ?? '').toUpperCase() === targetCode,
+      );
+      let cancelReply: string;
+      if (!targetDoc) {
+        cancelReply = `Pesanan *${targetCode}* tidak ditemukan pada nomor WA ini ya Kak 🙏`;
+      } else {
+        const st = String(targetDoc.data()?.status ?? '');
+        if (st === 'CANCELLED') {
+          cancelReply = `Pesanan *${targetCode}* memang sudah dibatalkan sebelumnya ya Kak.`;
+        } else if (st === 'COMPLETED') {
+          cancelReply = `Pesanan *${targetCode}* sudah selesai sehingga tidak bisa dibatalkan ya Kak 🙏`;
+        } else if (st === 'SEARCHING' || st === 'PENDING_ADMIN' || st === 'WAITING_PAYMENT') {
+          await targetDoc.ref.update({
+            status: 'CANCELLED',
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          await db
+            .collection('publicTracking')
+            .doc(targetCode)
+            .set(
+              { status: 'CANCELLED', updatedAt: FieldValue.serverTimestamp() },
+              { merge: true },
+            )
+            .catch(() => {});
+          cancelReply = `Pesanan *${targetCode}* berhasil dibatalkan ✅\nJika Kakak ingin memesan lagi nanti, silakan kirim pesan kapan saja ya Kak!`;
+        } else {
+          const kName = String(targetDoc.data()?.courierName ?? 'kurir kami');
+          cancelReply = `Pesanan *${targetCode}* sudah diterima oleh *${kName}* dan sedang dalam proses. Mohon koordinasi langsung lewat chat WA kurir jika ingin membatalkan ya Kak 🙏`;
+        }
+      }
+      await replyUser(cancelReply);
+      return res.status(200).json({ replies: [{ message: cancelReply }] });
     }
 
     // Cek apakah pelanggan sudah punya order aktif (mencegah spam / duplikat order)
@@ -676,7 +774,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu sebentar ya Kak, kami sedang mencarikan kurir GasTech yang ready (*${onlineCount} kurir online*). Kurir kami akan segera menghubungi Kakak lewat WhatsApp ini untuk konfirmasi lokasi & detail pesanan. 🙏\n\n📍 Lacak posisi kurir realtime:\nhttps://gastech.my.id/track?code=${code}`
         : `Baik Kak, pesanan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nSilakan menunggu ya Kak, kami sedang mencarikan kurir GasTech yang ready. Begitu kurir siap, kurir kami akan langsung menghubungi Kakak lewat WhatsApp ini. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`;
 
-    await replyUser(replyText);
+    if (isMetaPayload) {
+      await sendMetaOrderButtons(customerWa, replyText, code);
+    } else {
+      await replyUser(replyText);
+    }
 
     return res.status(200).json({
       replies: [{ message: replyText }],
