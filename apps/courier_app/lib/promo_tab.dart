@@ -28,8 +28,7 @@ class _PromoTabState extends State<PromoTab> {
   );
 
   PromoTemplateStyle _style = PromoTemplateStyle.story;
-  bool _useAdminWa = false;
-  String _adminWa = '';
+  String _adminWa = '6285188235784';
   bool _sharing = false;
 
   @override
@@ -68,9 +67,8 @@ class _PromoTabState extends State<PromoTab> {
   }
 
   String get _courierName => (widget.profile['name'] ?? 'Mitra Kurir GasTech').toString().trim();
-  String get _courierPhone => _normalizeWa((widget.profile['phone'] ?? '').toString());
   String get _vehicleType => (widget.profile['vehicleType'] ?? 'MOTOR').toString().toUpperCase();
-  String get _vehicleLabel => _vehicleType == 'CAR' ? 'Antar Mobil' : 'Ojek Motor';
+  String get _vehicleLabel => _vehicleType == 'CAR' ? 'Antar Jemput (Mobil)' : 'Ojek Motor';
   String get _vehicleName => (widget.profile['vehicleName'] ?? '').toString().trim();
   String get _plate => (widget.profile['plate'] ?? '').toString().trim().toUpperCase();
   String get _areaName {
@@ -78,12 +76,12 @@ class _PromoTabState extends State<PromoTab> {
     return a.isEmpty ? 'Kabupaten Nunukan' : a;
   }
 
-  String get _activeWa => (_useAdminWa && _adminWa.isNotEmpty) ? _adminWa : _courierPhone;
+  String get _activeWa => _adminWa;
 
   List<String> get _services {
     if (_vehicleType == 'CAR') {
       return const [
-        'Antar Mobil Keluarga',
+        'Antar Jemput (Mobil) Keluarga',
         'Carteran Anak Sekolah',
         'Antar Pelabuhan / Bandara',
         'Kirim Barang Besar',
@@ -99,7 +97,9 @@ class _PromoTabState extends State<PromoTab> {
 
   String _buildCaption() {
     final waDisplay = _formatPhoneDisplay(_activeWa);
-    final waLink = _activeWa.isNotEmpty ? 'https://wa.me/$_activeWa' : 'https://gastech.my.id';
+    final waLink = _activeWa.isNotEmpty
+        ? 'https://wa.me/$_activeWa?text=Halo%20GasTech'
+        : 'https://gastech.my.id';
     final vehicleInfo = [
       _vehicleLabel,
       if (_vehicleName.isNotEmpty && _vehicleName != '-') _vehicleName,
@@ -109,16 +109,16 @@ class _PromoTabState extends State<PromoTab> {
     final servicesText = _services.map((s) => '• $s').join('\n');
 
     return '🚀 *BUTUH ANTAR CEPAT DI ${_areaName.toUpperCase()}?*\n'
-        'Pesan langsung ke *$_courierName* — Mitra Resmi *GasTech*!\n\n'
+        'Pesan lewat *GasTech Nunukan* — Direkomendasikan oleh Mitra Resmi *$_courierName*!\n\n'
         '🏍️ Armada: $vehicleInfo\n'
         '📍 Area: $_areaName\n'
         '💰 Tarif motor mulai dari 10 ribuan • Bayar QRIS / Cash (COD)\n\n'
         'Layanan siap jalan:\n'
         '$servicesText\n'
         '${tagline.isNotEmpty ? '\n"$tagline"\n' : ''}\n'
-        '📲 Chat WhatsApp: $waDisplay\n'
+        '📲 Pesan Cepat via WA Resmi GasTech: $waDisplay\n'
         '👉 $waLink\n'
-        '🌐 Lacak pesanan realtime: https://gastech.my.id';
+        '🌐 Lacak pesanan realtime: https://gastech.my.id • by Tech Solution';
   }
 
   Future<void> _copyCaption() async {
@@ -179,7 +179,7 @@ class _PromoTabState extends State<PromoTab> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Generate poster promosi pribadi otomatis dengan nama, kendaraan, dan kontak Anda untuk dibagikan ke Status WA, IG, atau Facebook.',
+          'Generate poster promosi resmi dengan profil & armada Anda serta kontak Bot WA Resmi GasTech untuk dibagikan ke Status WA, IG, atau Facebook.',
           style: TextStyle(
             fontSize: 12,
             color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
@@ -242,26 +242,27 @@ class _PromoTabState extends State<PromoTab> {
             counterText: '',
           ),
         ),
-        if (_adminWa.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            activeColor: GasTechColors.red,
-            title: const Text(
-              'Gunakan Nomor WA Admin GasTech di Poster',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              _useAdminWa
-                  ? 'Nomor WA di poster: ${_formatPhoneDisplay(_adminWa)} (Admin)'
-                  : 'Nomor WA di poster: ${_formatPhoneDisplay(_courierPhone)} (WA Anda)',
-              style: const TextStyle(fontSize: 11),
-            ),
-            value: _useAdminWa,
-            onChanged: (v) => setState(() => _useAdminWa = v),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.green.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
           ),
-        ],
+          child: Row(
+            children: [
+              const Icon(Icons.verified_user, size: 16, color: Colors.green),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Kontak poster otomatis menggunakan WA Resmi GasTech (${_formatPhoneDisplay(_activeWa)}) — nomor pribadi Anda tetap aman.',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 14),
 
         // Preview Poster yang di-capture jadi PNG HD
@@ -587,7 +588,7 @@ class _PromoTabState extends State<PromoTab> {
             const SizedBox(height: 10),
             const Center(
               child: Text(
-                'gastech.my.id • Lacak Pesanan Realtime',
+                'gastech.my.id • by Tech Solution',
                 style: TextStyle(color: Color(0xFFA1A1AA), fontSize: 10, fontWeight: FontWeight.w600),
               ),
             ),
@@ -714,7 +715,7 @@ class _PromoTabState extends State<PromoTab> {
             const SizedBox(height: 6),
             const Center(
               child: Text(
-                'gastech.my.id',
+                'gastech.my.id • by Tech Solution',
                 style: TextStyle(color: Color(0xFFA1A1AA), fontSize: 10, fontWeight: FontWeight.w600),
               ),
             ),
@@ -824,7 +825,7 @@ class _PromoTabState extends State<PromoTab> {
                       style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
                     ),
                     Text(
-                      'gastech.my.id • QRIS/COD',
+                      'gastech.my.id • by Tech Solution',
                       style: TextStyle(color: Color(0xFFA1A1AA), fontSize: 9),
                     ),
                   ],
