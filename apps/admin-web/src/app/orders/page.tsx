@@ -51,6 +51,7 @@ import {
   type ShoppingItem,
   type VehicleType,
 } from '@/lib/orders';
+import { isCourierTrulyOnline } from '@/lib/places';
 import { DEFAULT_SETTINGS, type AppSettings, type ServiceAreaDoc } from '@/lib/seed';
 
 interface CourierItem {
@@ -62,6 +63,7 @@ interface CourierItem {
   plate?: string;
   status: 'ACTIVE' | 'SUSPENDED';
   isOnline: boolean;
+  lastSeenAt?: { seconds: number } | null;
   balance: number;
   areaId?: string | null;
 }
@@ -848,7 +850,7 @@ export default function OrdersPage() {
               <option value="">-- Pilih Kurir (atau nanti) --</option>
               {availableCouriers.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.isOnline ? '🟢 ' : '⚪ '}
+                  {isCourierTrulyOnline(c) ? '🟢 ' : '⚪ '}
                   {c.name} ({c.plate || '-'})
                 </option>
               ))}
@@ -1149,7 +1151,10 @@ export default function OrdersPage() {
               {/* Panel Mencari Kurir Ready (Idle) + Share WA Customer ke Kurir */}
               {o.status === 'SEARCHING' && (() => {
                 const onlineMatching = couriers.filter(
-                  (c) => c.status === 'ACTIVE' && c.isOnline && c.vehicleType === o.vehicleType,
+                  (c) =>
+                    c.status === 'ACTIVE' &&
+                    isCourierTrulyOnline(c) &&
+                    c.vehicleType === o.vehicleType,
                 );
                 const readyCouriers = onlineMatching.filter((c) => !busyCourierIds.has(c.id));
                 const busyCount = onlineMatching.length - readyCouriers.length;
@@ -1217,9 +1222,10 @@ export default function OrdersPage() {
                       .filter((c) => c.status === 'ACTIVE' && c.vehicleType === o.vehicleType)
                       .map((c) => {
                         const isBusy = busyCourierIds.has(c.id) && o.courierId !== c.id;
+                        const trulyOnline = isCourierTrulyOnline(c);
                         return (
                           <option key={c.id} value={c.id} disabled={isBusy}>
-                            {isBusy ? '🟠 Sibuk • ' : c.isOnline ? '🟢 Ready • ' : '⚪ '}
+                            {isBusy ? '🟠 Sibuk • ' : trulyOnline ? '🟢 Ready • ' : '⚪ '}
                             {c.name} ({c.plate || '-'})
                           </option>
                         );

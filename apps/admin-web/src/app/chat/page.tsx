@@ -18,6 +18,7 @@ import { MessageSquare, Search, Send } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/firebase';
+import { isCourierTrulyOnline } from '@/lib/places';
 
 interface CourierLite {
   id: string;
@@ -28,6 +29,7 @@ interface CourierLite {
   photoUrl?: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   isOnline: boolean;
+  lastSeenAt?: { seconds: number } | null;
 }
 
 interface ChatRoomDoc {
@@ -284,7 +286,7 @@ export default function CourierChatPage() {
                     )}
                     <span
                       className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white ${
-                        c.isOnline ? 'bg-green-500' : 'bg-zinc-400'
+                        isCourierTrulyOnline(c) ? 'bg-green-500' : 'bg-zinc-400'
                       }`}
                     />
                   </div>
@@ -351,12 +353,12 @@ export default function CourierChatPage() {
                       {selectedCourier.phone} •{' '}
                       <span
                         className={
-                          selectedCourier.isOnline
+                          isCourierTrulyOnline(selectedCourier)
                             ? 'font-semibold text-green-600'
                             : 'text-zinc-400'
                         }
                       >
-                        {selectedCourier.isOnline ? 'Online' : 'Offline'}
+                        {isCourierTrulyOnline(selectedCourier) ? 'Online' : 'Offline'}
                       </span>
                     </div>
                   </div>

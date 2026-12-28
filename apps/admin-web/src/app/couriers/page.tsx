@@ -15,6 +15,7 @@ import { Download, Pencil, Plus, Star, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
+import { getCourierPresence } from '@/lib/places';
 import type { ServiceAreaDoc } from '@/lib/seed';
 
 interface CourierDoc {
@@ -27,6 +28,7 @@ interface CourierDoc {
   photoUrl?: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   isOnline: boolean;
+  lastSeenAt?: { seconds: number } | null;
   balance: number;
   areaId?: string | null;
   areaName?: string | null;
@@ -440,13 +442,30 @@ export default function CouriersPage() {
                 </td>
                 <td className="px-4 py-3 text-zinc-600">{c.areaName ?? '-'}</td>
                 <td className="px-4 py-3">
-                  <span
-                    className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                      c.isOnline ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-500'
-                    }`}
-                  >
-                    {c.isOnline ? 'Online' : 'Offline'}
-                  </span>
+                  {(() => {
+                    const p = getCourierPresence(c);
+                    return (
+                      <span
+                        className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+                          p.state === 'LIVE'
+                            ? 'bg-green-100 text-green-700'
+                            : p.state === 'STALE'
+                              ? 'bg-amber-100 text-amber-800'
+                              : p.state === 'LOST'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-zinc-100 text-zinc-500'
+                        }`}
+                      >
+                        {p.state === 'LIVE'
+                          ? 'Online'
+                          : p.state === 'STALE'
+                            ? 'Sinyal Lemah'
+                            : p.state === 'LOST'
+                              ? 'Terputus'
+                              : 'Offline'}
+                      </span>
+                    );
+                  })()}
                 </td>
                 <td className={`px-4 py-3 font-medium ${c.balance < 0 ? 'text-[#d32f2f]' : ''}`}>
                   {rupiah(c.balance ?? 0)}

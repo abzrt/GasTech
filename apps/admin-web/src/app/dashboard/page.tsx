@@ -9,11 +9,13 @@ import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/firebase';
 import { rupiah } from '@/lib/geo';
 import type { OrderDoc } from '@/lib/orders';
+import { isCourierTrulyOnline } from '@/lib/places';
 import { DEFAULT_SETTINGS, seedInitialData, type AppSettings } from '@/lib/seed';
 
 interface CourierRow {
   id: string;
   isOnline?: boolean;
+  lastSeenAt?: { seconds: number } | null;
   vehicleType?: 'MOTOR' | 'CAR';
 }
 
@@ -29,6 +31,12 @@ export default function DashboardPage() {
   const [orders, setOrders] = useState<OrderDoc[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [seeding, setSeeding] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -61,7 +69,7 @@ export default function DashboardPage() {
     }
   }
 
-  const online = couriers.filter((c) => c.isOnline).length;
+  const online = couriers.filter((c) => isCourierTrulyOnline(c, nowMs)).length;
   const activeOrders = orders.filter((o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED').length;
   const needSettle = orders.filter(
     (o) => o.payment?.status === 'PAID' && o.status === 'COMPLETED' && !o.settled,

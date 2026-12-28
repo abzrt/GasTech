@@ -27,6 +27,7 @@ import {
 import { AdminShell } from '@/components/AdminShell';
 import { fetchRoadRoute } from '@/lib/routing';
 import {
+  getCourierPresence,
   PLACE_CATEGORY_META,
   type MapPlace,
   type PlaceCategory,
@@ -56,30 +57,6 @@ function mapOsmCategory(tags: Record<string, string>): PlaceCategory {
   if (['hospital', 'clinic', 'pharmacy', 'doctors'].includes(tags.amenity)) return 'HEALTH';
   if (tags.shop) return 'SHOP';
   return 'OTHER';
-}
-
-function getCourierPresence(c: TrackerCourier, nowMs: number): {
-  state: 'LIVE' | 'STALE' | 'LOST' | 'OFFLINE';
-  agoText: string;
-} {
-  const sec = c.lastSeenAt?.seconds;
-  if (!sec) {
-    return { state: c.isOnline ? 'STALE' : 'OFFLINE', agoText: 'Belum ada sinyal' };
-  }
-  const ageSec = Math.max(0, Math.floor((nowMs - sec * 1000) / 1000));
-  const agoText =
-    ageSec < 15
-      ? 'Baru saja'
-      : ageSec < 60
-        ? `${ageSec} dtk lalu`
-        : ageSec < 3600
-          ? `${Math.floor(ageSec / 60)} mnt lalu`
-          : `${Math.floor(ageSec / 3600)} jam lalu`;
-
-  if (!c.isOnline) return { state: 'OFFLINE', agoText };
-  if (ageSec <= 120) return { state: 'LIVE', agoText };
-  if (ageSec <= 300) return { state: 'STALE', agoText };
-  return { state: 'LOST', agoText };
 }
 
 export default function TrackerPage() {
