@@ -4,7 +4,9 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
+  getDocs,
   increment,
   onSnapshot,
   orderBy,
@@ -14,7 +16,7 @@ import {
   updateDoc,
   type Timestamp,
 } from 'firebase/firestore';
-import { MessageSquare, Search, Send } from 'lucide-react';
+import { MessageSquare, Search, Send, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/firebase';
@@ -363,6 +365,34 @@ export default function CourierChatPage() {
                     </div>
                   </div>
                 </div>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `Hapus semua riwayat chat dengan ${selectedCourier.name}?`,
+                        )
+                      ) {
+                        return;
+                      }
+                      try {
+                        const db = getFirebaseDb();
+                        const cid = selectedCourier.id;
+                        const snap = await getDocs(
+                          collection(db, 'courierChats', cid, 'messages'),
+                        );
+                        await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+                        await deleteDoc(doc(db, 'courierChats', cid)).catch(() => {});
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Gagal menghapus chat');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Hapus Chat
+                  </button>
+                )}
               </div>
 
               {/* Daftar Pesan */}

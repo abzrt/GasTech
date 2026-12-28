@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
-import { MessageCircle } from 'lucide-react';
+import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { MessageCircle, Pencil, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { getFirebaseDb } from '@/lib/firebase';
 import { buildWaLink } from '@/lib/orders';
@@ -16,6 +16,7 @@ interface CustomerDoc {
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<CustomerDoc[]>([]);
   const [search, setSearch] = useState('');
+  const [msg, setMsg] = useState('');
 
   useEffect(() => {
     const db = getFirebaseDb();
@@ -23,6 +24,30 @@ export default function CustomersPage() {
       setCustomers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CustomerDoc, 'id'>) }))),
     );
   }, []);
+
+  async function onEdit(c: CustomerDoc) {
+    const nextName = window.prompt('Ubah nama pelanggan:', c.name ?? '');
+    if (nextName === null) return;
+    try {
+      await updateDoc(doc(getFirebaseDb(), 'customers', c.id), {
+        name: nextName.trim(),
+        updatedAt: serverTimestamp(),
+      });
+      setMsg(`Nama pelanggan ${c.waNumber || c.id} diperbarui.`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Gagal mengubah pelanggan');
+    }
+  }
+
+  async function onDelete(c: CustomerDoc) {
+    if (!window.confirm(`Hapus data pelanggan ${c.name || c.waNumber || c.id}?`)) return;
+    try {
+      await deleteDoc(doc(getFirebaseDb(), 'customers', c.id));
+      setMsg(`Pelanggan ${c.name || c.waNumber || c.id} berhasil dihapus.`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Gagal menghapus pelanggan');
+    }
+  }
 
   const filtered = customers.filter((c) => {
     const q = search.trim().toLowerCase();
@@ -47,13 +72,22 @@ export default function CustomersPage() {
         />
       </div>
 
+      {msg && (
+        <div className="mb-4 flex items-center justify-between rounded-lg bg-zinc-900 px-4 py-2 text-xs text-white">
+          <span>{msg}</span>
+          <button onClick={() => setMsg('')} className="text-zinc-400 hover:text-white">
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500">
             <tr>
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Nomor WhatsApp</th>
-              <th className="px-4 py-3"></th>
+              <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
@@ -69,14 +103,30 @@ export default function CustomersPage() {
                 <td className="px-4 py-3 font-medium text-[#111111]">{c.name || '-'}</td>
                 <td className="px-4 py-3 text-zinc-600">{c.waNumber || c.id}</td>
                 <td className="px-4 py-3 text-right">
-                  <a
-                    href={buildWaLink(c.waNumber || c.id, `Halo Kak ${c.name || ''}, ada yang bisa GasTech bantu hari ini?`)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-green-600 px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" /> Chat WA
-                  </a>
+                  <div className="inline-flex items-center gap-1.5">
+                    <a
+                      href={buildWaLink(c.waNumber || c.id, `Halo Kak ${c.name || ''}, ada yang bisa GasTech bantu hari ini?`)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-green-600 px-2.5 py-1 text-xs font-semibold text-green-700 hover:bg-green-50"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" /> Chat WA
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void onEdit(c)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      <Pencil className="h-3 w-3" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onDelete(c)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Hapus
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

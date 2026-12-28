@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { Pencil, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { getFirebaseDb } from '@/lib/firebase';
 import { seedInitialData, type ServiceAreaDoc } from '@/lib/seed';
@@ -34,6 +35,27 @@ export default function AreasPage() {
     await updateDoc(doc(getFirebaseDb(), 'serviceAreas', area.id), { active: !area.active });
   }
 
+  async function onEditName(area: ServiceAreaDoc) {
+    const next = window.prompt('Ubah nama wilayah:', area.name);
+    if (next === null || !next.trim()) return;
+    setError('');
+    try {
+      await updateDoc(doc(getFirebaseDb(), 'serviceAreas', area.id), { name: next.trim() });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengubah wilayah');
+    }
+  }
+
+  async function onDelete(area: ServiceAreaDoc) {
+    if (!window.confirm(`Hapus wilayah "${area.name}"?`)) return;
+    setError('');
+    try {
+      await deleteDoc(doc(getFirebaseDb(), 'serviceAreas', area.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menghapus wilayah');
+    }
+  }
+
   return (
     <AdminShell>
       <div className="mb-6 flex items-center justify-between">
@@ -63,7 +85,7 @@ export default function AreasPage() {
       <div className="grid gap-4 md:grid-cols-2">
         {areas.map((a) => (
           <div key={a.id} className="rounded-xl border border-zinc-200 bg-white p-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-bold text-[#111111]">{a.name}</h2>
                 <p className="text-xs text-zinc-500">{a.polygon?.length ?? 0} titik batas wilayah</p>
@@ -75,6 +97,22 @@ export default function AreasPage() {
                 }`}
               >
                 {a.active ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+            <div className="mt-3 flex items-center gap-2 border-t border-zinc-100 pt-3">
+              <button
+                type="button"
+                onClick={() => void onEditName(a)}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                <Pencil className="h-3 w-3" /> Edit Nama
+              </button>
+              <button
+                type="button"
+                onClick={() => void onDelete(a)}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+              >
+                <Trash2 className="h-3 w-3" /> Hapus
               </button>
             </div>
           </div>

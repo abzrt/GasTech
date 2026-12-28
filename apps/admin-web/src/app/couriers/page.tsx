@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -11,7 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Pencil, Plus, Star, X } from 'lucide-react';
+import { Download, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
@@ -496,6 +497,22 @@ export default function CouriersPage() {
                       className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
                     >
                       {c.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (
+                          !window.confirm(
+                            `Hapus data kurir "${c.name}" (${c.phone})? Data tidak dapat dikembalikan.`,
+                          )
+                        ) {
+                          return;
+                        }
+                        await deleteDoc(doc(getFirebaseDb(), 'couriers', c.id));
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Hapus
                     </button>
                   </div>
                 </td>

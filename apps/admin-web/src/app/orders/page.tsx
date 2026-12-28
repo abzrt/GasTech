@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
+  Pencil,
   Trash2,
 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
@@ -1161,6 +1163,61 @@ export default function OrdersPage() {
                     <XCircle className="h-3.5 w-3.5" /> Batalkan
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextPickup = window.prompt('Ubah alamat jemput/ambil:', o.pickupAddress ?? '');
+                    if (nextPickup === null) return;
+                    const nextDropoff = window.prompt('Ubah alamat tujuan/antar:', o.dropoffAddress ?? '');
+                    if (nextDropoff === null) return;
+                    const nextFareRaw = window.prompt('Ubah ongkos (Rp):', String(o.fare ?? 0));
+                    if (nextFareRaw === null) return;
+                    const nextFare = Math.max(0, Number(nextFareRaw.replace(/[^0-9]/g, '')) || 0);
+                    const nextNote = window.prompt('Ubah catatan order:', o.note ?? '');
+                    if (nextNote === null) return;
+                    const commission = calcCommission(nextFare, settings.commissionPercent);
+                    const shoppingTotal = o.shoppingTotal ?? 0;
+                    try {
+                      await updateDoc(doc(getFirebaseDb(), 'orders', o.id), {
+                        pickupAddress: nextPickup.trim() || o.pickupAddress,
+                        dropoffAddress: nextDropoff.trim() || o.dropoffAddress,
+                        fare: nextFare,
+                        commission,
+                        courierNet: nextFare - commission,
+                        note: nextNote.trim(),
+                        payment: { ...o.payment, amount: nextFare + shoppingTotal },
+                        updatedAt: serverTimestamp(),
+                      });
+                      setActionMsg(`Order ${o.code} berhasil diperbarui.`);
+                    } catch (err) {
+                      setActionMsg(err instanceof Error ? err.message : 'Gagal mengubah order');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm(`Hapus permanen order ${o.code} (${o.customerName})?`)) return;
+                    try {
+                      const db = getFirebaseDb();
+                      await deleteDoc(doc(db, 'orders', o.id));
+                      if (o.code) {
+                        await deleteDoc(doc(db, 'publicTracking', o.code)).catch(() => {});
+                      }
+                      setActionMsg(`Order ${o.code} berhasil dihapus.`);
+                    } catch (err) {
+                      setActionMsg(err instanceof Error ? err.message : 'Gagal menghapus order');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Hapus
+                </button>
               </div>
             </div>
           );

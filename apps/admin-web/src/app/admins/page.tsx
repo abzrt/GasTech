@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -11,7 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Plus, ShieldCheck } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth, type AdminRole } from '@/lib/auth';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
@@ -90,6 +91,22 @@ export default function AdminsPage() {
       role,
       updatedAt: serverTimestamp(),
     });
+  }
+
+  async function onEditName(a: AdminDoc) {
+    if (!isOwner) return;
+    const next = window.prompt('Ubah nama admin:', a.name);
+    if (next === null || !next.trim()) return;
+    await updateDoc(doc(getFirebaseDb(), 'admins', a.id), {
+      name: next.trim(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async function onDelete(a: AdminDoc) {
+    if (!isOwner || a.id === user?.uid) return;
+    if (!window.confirm(`Hapus akses admin "${a.name}" (${a.email})?`)) return;
+    await deleteDoc(doc(getFirebaseDb(), 'admins', a.id));
   }
 
   return (
@@ -221,13 +238,34 @@ export default function AdminsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {isOwner && !isSelf && (
-                      <button
-                        onClick={() => void toggleActive(a)}
-                        className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
-                      >
-                        {a.active ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                    {isOwner && (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void onEditName(a)}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
+                        {!isSelf && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void toggleActive(a)}
+                              className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                            >
+                              {a.active ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onDelete(a)}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs text-[#d32f2f] hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3 w-3" /> Hapus
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </td>
                 </tr>
