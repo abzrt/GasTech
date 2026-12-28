@@ -163,6 +163,31 @@ jobs:
             fi
           fi
 
+          # ProGuard / R8 keep rules agar Google ML Kit (auto-crop QRIS) tidak ter-strip di release APK
+          cat <<'PROGUARD' > android/app/proguard-rules.pro
+          -keep class com.google.mlkit.** { *; }
+          -keep class com.google.android.gms.internal.mlkit_* { *; }
+          -keepclassmembers class * {
+              @com.google.mlkit.** <methods>;
+          }
+          -dontwarn com.google.mlkit.**
+          -dontwarn com.google.android.gms.internal.mlkit_**
+          PROGUARD
+          if [ -f "android/app/build.gradle.kts" ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          t = p.read_text()
+          if "proguard-rules.pro" not in t:
+              t = t.replace(
+                  'signingConfig = signingConfigs.getByName("release")',
+                  'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                  1,
+              )
+          p.write_text(t)
+          PY
+          fi
+
           # Nama aplikasi & semua perizinan penting di AndroidManifest.xml
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/android:label="gastech_courier"/android:label="GasTech Kurir"/' "$MANIFEST"

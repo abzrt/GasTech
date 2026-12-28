@@ -194,38 +194,6 @@ class _ProfileTabState extends State<ProfileTab> {
     setState(() => _uploadingQris = true);
     final scanner = BarcodeScanner(formats: [BarcodeFormat.qrCode]);
     try {
-      final inputImage = InputImage.fromFilePath(picked.path);
-      final barcodes = await scanner.processImage(inputImage);
-      if (barcodes.isEmpty) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Kode QRIS tidak terdeteksi. Pastikan foto/screenshot QRIS jelas dan tidak terpotong.',
-            ),
-          ),
-        );
-        return;
-      }
-
-      Barcode? qrisBarcode;
-      for (final b in barcodes) {
-        final raw = (b.rawValue ?? '').trim();
-        if (raw.startsWith('000201') || raw.toUpperCase().contains('QRIS')) {
-          qrisBarcode = b;
-          break;
-        }
-      }
-      if (qrisBarcode == null) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Gambar ini bukan kode QRIS pembayaran. Silakan pilih screenshot/foto QRIS yang valid.',
-            ),
-          ),
-        );
-        return;
-      }
-
       final rawBytes = await picked.readAsBytes();
       final decoded = img.decodeImage(rawBytes);
       if (decoded == null) {
@@ -236,14 +204,44 @@ class _ProfileTabState extends State<ProfileTab> {
       }
 
       final upright = img.bakeOrientation(decoded);
-      final box = qrisBarcode.boundingBox;
-      Uint8List finalBytes;
+      Rect? qrBox;
+      var autoCropped = false;
 
-      if (box.width >= 16 && box.height >= 16) {
-        final side = math.max(box.width, box.height);
+      try {
+        final inputImage = InputImage.fromFilePath(picked.path);
+        final barcodes = await scanner.processImage(inputImage);
+        if (barcodes.isNotEmpty) {
+          Barcode? qrisBarcode;
+          for (final b in barcodes) {
+            final raw = (b.rawValue ?? '').trim();
+            if (raw.startsWith('000201') || raw.toUpperCase().contains('QRIS')) {
+              qrisBarcode = b;
+              break;
+            }
+          }
+          if (qrisBarcode == null) {
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Gambar ini bukan kode QRIS pembayaran. Silakan pilih screenshot/foto QRIS yang valid.',
+                ),
+              ),
+            );
+            return;
+          }
+          qrBox = qrisBarcode.boundingBox;
+        }
+      } catch (_) {
+        // Fallback jika modul ML Kit belum tersedia di perangkat -> simpan gambar terkompresi
+        qrBox = null;
+      }
+
+      Uint8List finalBytes;
+      if (qrBox != null && qrBox.width >= 16 && qrBox.height >= 16) {
+        final side = math.max(qrBox.width, qrBox.height);
         final bleed = side * 0.04;
-        final cx = box.left + box.width / 2;
-        final cy = box.top + box.height / 2;
+        final cx = qrBox.left + qrBox.width / 2;
+        final cy = qrBox.top + qrBox.height / 2;
         final half = side / 2 + bleed;
 
         final left = (cx - half).floor().clamp(0, upright.width - 1);
@@ -272,18 +270,17 @@ class _ProfileTabState extends State<ProfileTab> {
         img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
         img.compositeImage(canvas, resizedQr, dstX: quietZone, dstY: quietZone);
         finalBytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 86));
+        autoCropped = true;
       } else {
-        final resized = img.copyResize(upright, width: 560);
-        finalBytes = Uint8List.fromList(img.encodeJpg(resized, quality: 82));
+        final resized = upright.width > 600
+            ? img.copyResize(upright, width: 600, interpolation: img.Interpolation.linear)
+            : upright;
+        finalBytes = Uint8List.fromList(img.encodeJpg(resized, quality: 78));
       }
 
       if (finalBytes.length > 250 * 1024) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Ukuran gambar QRIS terlalu besar, coba pilih gambar lain.'),
-          ),
-        );
-        return;
+        final smaller = img.copyResize(upright, width: 480, interpolation: img.Interpolation.linear);
+        finalBytes = Uint8List.fromList(img.encodeJpg(smaller, quality: 70));
       }
 
       final dataUri = 'data:image/jpeg;base64,${base64Encode(finalBytes)}';
@@ -292,14 +289,22 @@ class _ProfileTabState extends State<ProfileTab> {
         'updatedAt': FieldValue.serverTimestamp(),
       });
       messenger.showSnackBar(
-        const SnackBar(content: Text('QRIS otomatis ter-crop rapi & berhasil disimpan!')),
+        SnackBar(
+          content: Text(
+            autoCropped
+                ? 'QRIS otomatis ter-crop rapi & berhasil disimpan!'
+                : 'QRIS pribadi berhasil disimpan!',
+          ),
+        ),
       );
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Gagal menyimpan QRIS: $e')),
       );
     } finally {
-      await scanner.close();
+      try {
+        await scanner.close();
+      } catch (_) {}
       if (mounted) setState(() => _uploadingQris = false);
     }
   }
