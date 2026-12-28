@@ -437,81 +437,137 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: GasTechColors.black,
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Card(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+      backgroundColor: isDark ? GasTechColors.darkBg : GasTechColors.surface,
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            // Header melengkung merah khas GasTech (gaya Nujek)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 68, 24, 52),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [GasTechColors.red, GasTechColors.redDark],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
+              ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.asset('assets/logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
-                  ),
-                  const SizedBox(height: 12),
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-                      children: [
-                        TextSpan(
-                          text: 'Gas',
-                          style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.18),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
                         ),
-                        const TextSpan(text: 'Tech', style: TextStyle(color: GasTechColors.red)),
                       ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Image.asset('assets/logo.jpg', width: 72, height: 72, fit: BoxFit.cover),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'GasTech Kurir Nunukan',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text('Aplikasi Kurir • gastech.my.id', style: TextStyle(fontSize: 12)),
-                  const SizedBox(height: 24),
-                  TextField(
-                    controller: _phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Nomor HP',
-                      hintText: '0812xxxxxxxx',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(_error!, style: const TextStyle(color: GasTechColors.red, fontSize: 12)),
-                  ],
-                  const SizedBox(height: 18),
-                  ElevatedButton(
-                    onPressed: _busy ? null : _login,
-                    child: Text(_busy ? 'Memproses...' : 'Masuk'),
-                  ),
-                  const SizedBox(height: 16),
-                  FutureBuilder<PackageInfo>(
-                    future: PackageInfo.fromPlatform(),
-                    builder: (context, snap) {
-                      if (!snap.hasData) return const SizedBox.shrink();
-                      return Text(
-                        'v${snap.data!.version} (Build ${snap.data!.buildNumber}) • by Tech Solution',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 11, color: Colors.black45),
-                      );
-                    },
+                  const Text(
+                    'Aplikasi Mitra Kurir • by Tech Solution',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ],
               ),
             ),
-          ),
+            Transform.translate(
+              offset: const Offset(0, -28),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Card(
+                  elevation: 4,
+                  shadowColor: Colors.black.withValues(alpha: 0.12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Masuk Akun Kurir',
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Gunakan nomor HP & password yang terdaftar di Admin GasTech.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? Colors.white60 : Colors.grey.shade600,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: _phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Nomor HP',
+                            hintText: '0812xxxxxxxx',
+                            prefixIcon: Icon(Icons.phone_android, size: 20),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passCtrl,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: Icon(Icons.lock_outline, size: 20),
+                          ),
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 12),
+                          Text(_error!, style: const TextStyle(color: GasTechColors.red, fontSize: 12)),
+                        ],
+                        const SizedBox(height: 20),
+                        ElevatedButton(
+                          onPressed: _busy ? null : _login,
+                          child: Text(_busy ? 'Memproses...' : 'Masuk Sekarang'),
+                        ),
+                        const SizedBox(height: 14),
+                        FutureBuilder<PackageInfo>(
+                          future: PackageInfo.fromPlatform(),
+                          builder: (context, snap) {
+                            if (!snap.hasData) return const SizedBox.shrink();
+                            return Text(
+                              'v${snap.data!.version} (Build ${snap.data!.buildNumber}) • gastech.my.id',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? Colors.white38 : Colors.black45,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -991,6 +1047,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           adminQrisUrl: adminQris,
                           onIncomingIds: _triggerIncomingAlert,
                           onOpenProfile: () => setState(() => _tabIndex = 4),
+                          onOpenWallet: () => setState(() => _tabIndex = 2),
                           latestUnreadBroadcast:
                               unreadBroadcasts.isNotEmpty ? unreadBroadcasts.first : null,
                           unreadBroadcastCount: unreadBroadcasts.length,
@@ -1122,49 +1179,106 @@ class _HomeScreenState extends State<HomeScreen> {
                   Expanded(child: bodyWidget),
                 ],
               ),
-              bottomNavigationBar: BottomNavigationBar(
-                type: BottomNavigationBarType.fixed,
-                currentIndex: _tabIndex,
-                selectedItemColor: GasTechColors.red,
-                onTap: (i) => setState(() => _tabIndex = i),
-                items: [
-                  const BottomNavigationBarItem(icon: Icon(Icons.delivery_dining), label: 'Order'),
-                  const BottomNavigationBarItem(icon: Icon(Icons.list_alt), label: 'List Order'),
-                  const BottomNavigationBarItem(
-                      icon: Icon(Icons.account_balance_wallet), label: 'Dompet'),
-                  const BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Promosi'),
-                  BottomNavigationBarItem(
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const Icon(Icons.person),
-                        if (profileBadgeCount > 0)
-                          Positioned(
-                            right: -6,
-                            top: -4,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: GasTechColors.red,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
-                              child: Text(
-                                profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
+              bottomNavigationBar: Container(
+                decoration: BoxDecoration(
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.08),
+                      blurRadius: 12,
+                      offset: const Offset(0, -2),
+                    ),
+                  ],
+                ),
+                child: BottomNavigationBar(
+                  type: BottomNavigationBarType.fixed,
+                  currentIndex: _tabIndex,
+                  selectedItemColor: GasTechColors.red,
+                  unselectedItemColor: Colors.grey.shade500,
+                  selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  unselectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                  onTap: (i) => setState(() => _tabIndex = i),
+                  items: [
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.home_outlined),
+                      activeIcon: Icon(Icons.home_rounded),
+                      label: 'Beranda',
+                    ),
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.receipt_long_outlined),
+                      activeIcon: Icon(Icons.receipt_long_rounded),
+                      label: 'Orderan',
+                    ),
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.account_balance_wallet_outlined),
+                      activeIcon: Icon(Icons.account_balance_wallet_rounded),
+                      label: 'Dompet',
+                    ),
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.campaign_outlined),
+                      activeIcon: Icon(Icons.campaign_rounded),
+                      label: 'Promosi',
+                    ),
+                    BottomNavigationBarItem(
+                      icon: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(Icons.person_outline_rounded),
+                          if (profileBadgeCount > 0)
+                            Positioned(
+                              right: -6,
+                              top: -4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: GasTechColors.red,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+                                child: Text(
+                                  profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
+                      activeIcon: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(Icons.person_rounded),
+                          if (profileBadgeCount > 0)
+                            Positioned(
+                              right: -6,
+                              top: -4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: GasTechColors.red,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+                                child: Text(
+                                  profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      label: 'Profil',
                     ),
-                    label: 'Profil',
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             );
@@ -1352,6 +1466,7 @@ class _OrdersTab extends StatelessWidget {
     required this.adminQrisUrl,
     required this.onIncomingIds,
     required this.onOpenProfile,
+    required this.onOpenWallet,
     required this.latestUnreadBroadcast,
     required this.unreadBroadcastCount,
     required this.onOpenNotifications,
@@ -1366,6 +1481,7 @@ class _OrdersTab extends StatelessWidget {
   final String adminQrisUrl;
   final void Function(List<String>) onIncomingIds;
   final VoidCallback onOpenProfile;
+  final VoidCallback onOpenWallet;
   final CourierBroadcastItem? latestUnreadBroadcast;
   final int unreadBroadcastCount;
   final VoidCallback onOpenNotifications;
@@ -1447,6 +1563,7 @@ class _OrdersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isOnline = profile['isOnline'] == true;
     final active = profile['status'] == 'ACTIVE';
     final balance = ((profile['balance'] ?? 0) as num).round();
@@ -1455,20 +1572,262 @@ class _OrdersTab extends StatelessWidget {
     final photoUrl = (profile['photoUrl'] ?? '').toString();
     final courierQrisUrl = (profile['qrisImageUrl'] ?? '').toString();
     final vehicleName = (profile['vehicleName'] ?? '').toString().trim();
+    final effectiveOnline = isOnline && active && !isBalanceBlocked;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.zero,
       children: [
+        // Hero Header Melengkung Merah ala Nujek Driver
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 68),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: isDark
+                      ? [GasTechColors.redDark, const Color(0xFF6B0F26)]
+                      : [GasTechColors.red, const Color(0xFFB71C1C)],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+              ),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: onOpenProfile,
+                    child: Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Builder(
+                        builder: (_) {
+                          final avatar = courierAvatarProvider(photoUrl);
+                          return CircleAvatar(
+                            radius: 25,
+                            backgroundColor: GasTechColors.redSoft,
+                            backgroundImage: avatar,
+                            child: avatar == null
+                                ? const Icon(Icons.person, color: GasTechColors.red)
+                                : null,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: onOpenProfile,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Halo, $courierName',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  '${profile['vehicleType'] == 'CAR' ? '🚗 Mobil' : '🛵 Motor'}'
+                                  '${vehicleName.isNotEmpty ? ' • $vehicleName' : ''}'
+                                  ' • ${profile['plate'] ?? '-'}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Kartu Floating Status Online & Saldo (Gaya Nujek)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 76, 16, 0),
+              child: Card(
+                elevation: 4,
+                shadowColor: Colors.black.withValues(alpha: 0.12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      // Bar Status Online / Offline Besar (Thumb-friendly)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: effectiveOnline
+                              ? GasTechColors.green
+                              : (isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: effectiveOnline ? Colors.white : Colors.grey.shade500,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    effectiveOnline ? 'ANDA SEDANG ONLINE' : 'ANDA SEDANG OFFLINE',
+                                    style: TextStyle(
+                                      color: effectiveOnline
+                                          ? Colors.white
+                                          : (isDark ? Colors.white70 : Colors.black87),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    effectiveOnline
+                                        ? 'GPS Aktif • Siap menerima order masuk'
+                                        : 'Aktifkan saklar untuk mulai menerima order',
+                                    style: TextStyle(
+                                      color: effectiveOnline
+                                          ? Colors.white.withValues(alpha: 0.88)
+                                          : (isDark ? Colors.white54 : Colors.black54),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch(
+                              value: isOnline && !isBalanceBlocked,
+                              activeColor: Colors.white,
+                              activeTrackColor: Colors.white.withValues(alpha: 0.35),
+                              onChanged: (active && !isBalanceBlocked)
+                                  ? (val) => docRef.update({
+                                        'isOnline': val,
+                                        'lastSeenAt': FieldValue.serverTimestamp(),
+                                      })
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      // Bar Saldo Dompet + Quick Actions (+ Setor QRIS & Dompet)
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: GasTechColors.red.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: GasTechColors.red,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Saldo Dompet',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? Colors.white60 : Colors.grey.shade600,
+                                  ),
+                                ),
+                                Text(
+                                  formatRp(balance),
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: balance < 0 ? GasTechColors.red : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _showAdminTopupQris(context),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: GasTechColors.green,
+                              side: const BorderSide(color: GasTechColors.green),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.qr_code_2, size: 15),
+                            label: const Text('Setor', style: TextStyle(fontSize: 11)),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton(
+                            onPressed: onOpenWallet,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('Riwayat', style: TextStyle(fontSize: 11)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // Konten Beranda di bawah kartu floating
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         if (latestUnreadBroadcast != null) ...[
           Card(
-            color: GasTechColors.red.withValues(alpha: 0.1),
+            color: GasTechColors.red.withValues(alpha: 0.08),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: GasTechColors.red.withValues(alpha: 0.5)),
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: GasTechColors.red.withValues(alpha: 0.45)),
             ),
             margin: const EdgeInsets.only(bottom: 10),
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               onTap: onOpenNotifications,
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -1518,71 +1877,14 @@ class _OrdersTab extends StatelessWidget {
             ),
           ),
         ],
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                GestureDetector(
-                  onTap: onOpenProfile,
-                  child: Builder(
-                    builder: (_) {
-                      final avatar = courierAvatarProvider(photoUrl);
-                      return CircleAvatar(
-                        radius: 24,
-                        backgroundColor: GasTechColors.red.withValues(alpha: 0.14),
-                        backgroundImage: avatar,
-                        child: avatar == null
-                            ? const Icon(Icons.person, color: GasTechColors.red)
-                            : null,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: onOpenProfile,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          courierName,
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${profile['vehicleType'] == 'CAR' ? 'Mobil' : 'Motor'}'
-                          '${vehicleName.isNotEmpty ? ' • $vehicleName' : ''}'
-                          ' • ${profile['plate'] ?? '-'}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Switch(
-                  value: isOnline && !isBalanceBlocked,
-                  activeColor: GasTechColors.red,
-                  onChanged: (active && !isBalanceBlocked)
-                      ? (val) => docRef.update({
-                            'isOnline': val,
-                            'lastSeenAt': FieldValue.serverTimestamp(),
-                          })
-                      : null,
-                ),
-              ],
-            ),
-          ),
-        ),
         if (isBalanceBlocked) ...[
-          const SizedBox(height: 10),
           Card(
-            color: GasTechColors.red.withValues(alpha: 0.12),
+            color: GasTechColors.red.withValues(alpha: 0.1),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               side: const BorderSide(color: GasTechColors.red, width: 1.4),
             ),
+            margin: const EdgeInsets.only(bottom: 12),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -1600,7 +1902,7 @@ class _OrdersTab extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Saldo Anda Rp$balance (batas Rp$courierMinBalance). Setor komisi ke QRIS Admin agar akun bisa ONLINE & menerima order lagi.',
+                    'Saldo Anda ${formatRp(balance)} (batas ${formatRp(courierMinBalance)}). Setor komisi ke QRIS Admin agar akun bisa ONLINE & menerima order lagi.',
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 10),
@@ -1617,50 +1919,7 @@ class _OrdersTab extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 10),
-        Card(
-          color: GasTechColors.black,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Saldo Kurir', style: TextStyle(color: Colors.white70)),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Rp$balance',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isOnline ? Colors.green.shade700 : Colors.grey.shade800,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    isOnline ? 'ONLINE • GPS AKTIF' : 'OFFLINE',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
 
-        const SizedBox(height: 16),
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: myOrdersStream,
           builder: (context, orderSnap) {
@@ -1810,36 +2069,104 @@ class _OrdersTab extends StatelessWidget {
                 const Text('Order Aktif Saya',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                Card(
-                  color: GasTechColors.red,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Hari Ini: $todayCount order selesai',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Rp$todayNet',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: GasTechColors.red.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.check_circle_outline,
+                                    color: GasTechColors.red, size: 20),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Order Hari Ini',
+                                        style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                    Text(
+                                      '$todayCount selesai',
+                                      style: const TextStyle(
+                                          fontSize: 14, fontWeight: FontWeight.w800),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: GasTechColors.green.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.payments_outlined,
+                                    color: GasTechColors.green, size: 20),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Pendapatan',
+                                        style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                    Text(
+                                      formatRp(todayNet),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: GasTechColors.green,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (activeDocs.isEmpty)
-                  const Card(
+                  Card(
                     child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(
-                        'Belum ada order aktif. Nyalakan status ONLINE untuk menerima orderan masuk otomatis.',
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        children: [
+                          Icon(Icons.delivery_dining_rounded,
+                              size: 32, color: Colors.grey.shade400),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Belum ada order aktif. Nyalakan status ONLINE di atas untuk menerima orderan masuk otomatis.',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   )
@@ -1855,6 +2182,9 @@ class _OrdersTab extends StatelessWidget {
               ],
             );
           },
+        ),
+            ],
+          ),
         ),
       ],
     );
