@@ -646,16 +646,17 @@ export default function CouriersPage() {
                     <option value="SUSPENDED">Nonaktif</option>
                   </select>
                 </div>
-                <div className="flex items-end pb-2">
-                  <label className="inline-flex items-center gap-2 text-sm text-zinc-700">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">Status Online</label>
+                  <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-700">
                     <input
                       type="checkbox"
                       checked={editForm.status === 'SUSPENDED' ? false : editForm.isOnline}
                       disabled={editForm.status === 'SUSPENDED'}
                       onChange={(e) => setEditForm({ ...editForm, isOnline: e.target.checked })}
-                      className="h-4 w-4 accent-[#d32f2f]"
+                      className="h-4 w-4 shrink-0 accent-[#d32f2f]"
                     />
-                    Status Online (Siap Terima Order)
+                    <span className="truncate">Siap Terima Order</span>
                   </label>
                 </div>
               </div>
