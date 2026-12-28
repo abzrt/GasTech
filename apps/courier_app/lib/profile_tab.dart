@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'permissions_helper.dart';
@@ -181,34 +185,121 @@ class _ProfileTabState extends State<ProfileTab> {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: source,
-      imageQuality: 75,
-      maxWidth: 600,
-      maxHeight: 900,
+      imageQuality: 92,
+      maxWidth: 1600,
+      maxHeight: 1600,
     );
     if (picked == null) return;
 
     setState(() => _uploadingQris = true);
+    final scanner = BarcodeScanner(formats: [BarcodeFormat.qrCode]);
     try {
-      final bytes = await picked.readAsBytes();
-      if (bytes.length > 250 * 1024) {
+      final inputImage = InputImage.fromFilePath(picked.path);
+      final barcodes = await scanner.processImage(inputImage);
+      if (barcodes.isEmpty) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Ukuran gambar QRIS terlalu besar, crop/kompres sedikit lalu coba lagi.')),
+          const SnackBar(
+            content: Text(
+              'Kode QRIS tidak terdeteksi. Pastikan foto/screenshot QRIS jelas dan tidak terpotong.',
+            ),
+          ),
         );
         return;
       }
-      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+
+      Barcode? qrisBarcode;
+      for (final b in barcodes) {
+        final raw = (b.rawValue ?? '').trim();
+        if (raw.startsWith('000201') || raw.toUpperCase().contains('QRIS')) {
+          qrisBarcode = b;
+          break;
+        }
+      }
+      if (qrisBarcode == null) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gambar ini bukan kode QRIS pembayaran. Silakan pilih screenshot/foto QRIS yang valid.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      final rawBytes = await picked.readAsBytes();
+      final decoded = img.decodeImage(rawBytes);
+      if (decoded == null) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Gagal membaca file gambar QRIS.')),
+        );
+        return;
+      }
+
+      final upright = img.bakeOrientation(decoded);
+      final box = qrisBarcode.boundingBox;
+      Uint8List finalBytes;
+
+      if (box.width >= 16 && box.height >= 16) {
+        final side = math.max(box.width, box.height);
+        final bleed = side * 0.04;
+        final cx = box.left + box.width / 2;
+        final cy = box.top + box.height / 2;
+        final half = side / 2 + bleed;
+
+        final left = (cx - half).floor().clamp(0, upright.width - 1);
+        final top = (cy - half).floor().clamp(0, upright.height - 1);
+        final right = (cx + half).ceil().clamp(left + 1, upright.width);
+        final bottom = (cy + half).ceil().clamp(top + 1, upright.height);
+
+        final cropped = img.copyCrop(
+          upright,
+          x: left,
+          y: top,
+          width: right - left,
+          height: bottom - top,
+        );
+
+        const outSize = 560;
+        const quietZone = 48;
+        const qrSize = outSize - quietZone * 2;
+        final resizedQr = img.copyResize(
+          cropped,
+          width: qrSize,
+          height: qrSize,
+          interpolation: img.Interpolation.linear,
+        );
+        final canvas = img.Image(width: outSize, height: outSize);
+        img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+        img.compositeImage(canvas, resizedQr, dstX: quietZone, dstY: quietZone);
+        finalBytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 86));
+      } else {
+        final resized = img.copyResize(upright, width: 560);
+        finalBytes = Uint8List.fromList(img.encodeJpg(resized, quality: 82));
+      }
+
+      if (finalBytes.length > 250 * 1024) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Ukuran gambar QRIS terlalu besar, coba pilih gambar lain.'),
+          ),
+        );
+        return;
+      }
+
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(finalBytes)}';
       await widget.docRef.update({
         'qrisImageUrl': dataUri,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       messenger.showSnackBar(
-        const SnackBar(content: Text('QRIS pribadi berhasil disimpan!')),
+        const SnackBar(content: Text('QRIS otomatis ter-crop rapi & berhasil disimpan!')),
       );
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Gagal menyimpan QRIS: $e')),
       );
     } finally {
+      await scanner.close();
       if (mounted) setState(() => _uploadingQris = false);
     }
   }

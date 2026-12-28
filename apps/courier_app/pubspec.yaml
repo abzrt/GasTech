@@ -1,7 +1,7 @@
 name: gastech_courier
 description: APK Kurir GasTech (gastech.my.id) - Kabupaten Nunukan
 publish_to: 'none'
-version: 1.6.3+52
+version: 1.6.4+53
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -17,6 +17,8 @@ dependencies:
   url_launcher: ^6.3.1
   geolocator: ^13.0.2
   image_picker: ^1.1.2
+  google_mlkit_barcode_scanning: ^0.14.1
+  image: ^4.3.0
   shared_preferences: ^2.3.3
   share_plus: ^10.1.4
   path_provider: ^2.1.5
