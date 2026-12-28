@@ -1095,7 +1095,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       courierName: (data['name'] ?? 'Kurir').toString(),
                     );
                   } else if (_tabIndex == 2) {
-                    bodyWidget = _WalletTab(uid: widget.uid, profile: data);
+                    bodyWidget = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _settingsStream,
+                      builder: (context, sSnap) {
+                        final sData = sSnap.data?.data();
+                        final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        return _WalletTab(
+                          uid: widget.uid,
+                          profile: data,
+                          courierMinBalance: minBal,
+                        );
+                      },
+                    );
                   } else if (_tabIndex == 3) {
                     bodyWidget = PromoTab(profile: data);
                   } else {
@@ -1568,11 +1579,12 @@ class _OrdersTab extends StatelessWidget {
   Future<void> _claimOrder(BuildContext context, String orderId, Map<String, dynamic> order) async {
     final messenger = ScaffoldMessenger.of(context);
     final balance = ((profile['balance'] ?? 0) as num).round();
-    if (balance <= courierMinBalance) {
+    if (balance < courierMinBalance) {
+      final shortfall = courierMinBalance - balance;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Saldo mencapai batas minus (Rp$balance / batas Rp$courierMinBalance). Setor komisi ke Admin terlebih dahulu.',
+            'Saldo ${formatRp(balance)} melewati batas minus (${formatRp(courierMinBalance)}). Kurang top-up minimal ${formatRp(shortfall)} lagi agar bisa menerima order.',
           ),
         ),
       );
@@ -1646,7 +1658,7 @@ class _OrdersTab extends StatelessWidget {
     final isOnline = profile['isOnline'] == true;
     final active = profile['status'] == 'ACTIVE';
     final balance = ((profile['balance'] ?? 0) as num).round();
-    final isBalanceBlocked = balance <= courierMinBalance;
+    final isBalanceBlocked = balance < courierMinBalance;
     final courierName = (profile['name'] ?? 'Kurir').toString();
     final photoUrl = (profile['photoUrl'] ?? '').toString();
     final courierQrisUrl = (profile['qrisImageUrl'] ?? '').toString();
@@ -1981,7 +1993,9 @@ class _OrdersTab extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Saldo Anda ${formatRp(balance)} (batas ${formatRp(courierMinBalance)}). Setor komisi ke QRIS Admin agar akun bisa ONLINE & menerima order lagi.',
+                    'Saldo Anda ${formatRp(balance)} (batas ${formatRp(courierMinBalance)}). '
+                    'Kurang top-up minimal ${formatRp(courierMinBalance - balance)} lagi agar akun bisa ONLINE & menerima order kembali '
+                    '(total komisi terutang: ${formatRp(-balance)}).',
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 10),
@@ -2611,9 +2625,14 @@ const _bankOptions = <String>[
 ];
 
 class _WalletTab extends StatefulWidget {
-  const _WalletTab({required this.uid, required this.profile});
+  const _WalletTab({
+    required this.uid,
+    required this.profile,
+    this.courierMinBalance = -20000,
+  });
   final String uid;
   final Map<String, dynamic> profile;
+  final int courierMinBalance;
 
   @override
   State<_WalletTab> createState() => _WalletTabState();
@@ -2799,15 +2818,17 @@ class _WalletTabState extends State<_WalletTab> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.info_outline_rounded, color: Colors.white, size: 16),
-                        SizedBox(width: 8),
+                        const Icon(Icons.info_outline_rounded, color: Colors.white, size: 16),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Saldo minus (komisi 10% dari order Cash / QRIS Kurir). Silakan setor ke QRIS GasTech.',
-                            style: TextStyle(
+                            balance < widget.courierMinBalance
+                                ? 'Saldo melewati batas minus (${formatRp(widget.courierMinBalance)}). Kurang top-up minimal ${formatRp(widget.courierMinBalance - balance)} lagi agar bisa ONLINE kembali (total komisi: ${formatRp(-balance)}).'
+                                : 'Saldo minus (komisi 10% dari order Cash / QRIS Kurir). Silakan setor ke QRIS GasTech sebelum melewati batas ${formatRp(widget.courierMinBalance)}.',
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.w500,

@@ -93,10 +93,22 @@ export default function FinancePage() {
 
   async function onDeposit(e: FormEvent) {
     e.preventDefault();
-    if (!depositCourierId || Number(depositAmount) <= 0) return;
+    const amt = Number(depositAmount);
+    if (!depositCourierId || amt <= 0) return;
+    const target = couriers.find((c) => c.id === depositCourierId);
+    const projectedBalance = (target?.balance ?? 0) + amt;
     try {
-      await recordCourierDeposit(depositCourierId, Number(depositAmount), depositNote);
-      setMsg(`Setoran ${rupiah(Number(depositAmount))} berhasil dicatat ke saldo kurir.`);
+      await recordCourierDeposit(depositCourierId, amt, depositNote);
+      if (projectedBalance < settings.courierMinBalance) {
+        const shortfall = settings.courierMinBalance - projectedBalance;
+        setMsg(
+          `Setoran ${rupiah(amt)} dicatat (saldo ${target?.name ?? 'kurir'} sekarang ${rupiah(projectedBalance)}). Kurang top-up minimal ${rupiah(shortfall)} lagi agar bisa ONLINE kembali (batas ${rupiah(settings.courierMinBalance)}).`,
+        );
+      } else {
+        setMsg(
+          `Setoran ${rupiah(amt)} berhasil dicatat (saldo ${target?.name ?? 'kurir'} sekarang ${rupiah(projectedBalance)}). Akun sudah bisa ONLINE kembali.`,
+        );
+      }
       setDepositAmount('');
       setDepositNote('');
     } catch (err) {
@@ -289,6 +301,34 @@ export default function FinancePage() {
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
             />
+            {(() => {
+              const selected = couriers.find((c) => c.id === depositCourierId);
+              if (!selected) return null;
+              const curBal = selected.balance ?? 0;
+              const amt = Number(depositAmount) || 0;
+              const afterBal = curBal + amt;
+              if (afterBal < settings.courierMinBalance) {
+                const shortfall = settings.courierMinBalance - afterBal;
+                return (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    {amt > 0 ? (
+                      <>
+                        Setelah top-up {rupiah(amt)}, saldo menjadi{' '}
+                        <strong>{rupiah(afterBal)}</strong> — masih kurang minimal{' '}
+                        <strong>{rupiah(shortfall)}</strong> lagi agar kurir bisa ONLINE.
+                      </>
+                    ) : (
+                      <>
+                        Saldo melewati batas ({rupiah(settings.courierMinBalance)}). Minimal
+                        top-up <strong>{rupiah(shortfall)}</strong> agar bisa ONLINE, atau{' '}
+                        <strong>{rupiah(-curBal)}</strong> untuk lunas.
+                      </>
+                    )}
+                  </div>
+                );
+              }
+              return null;
+            })()}
             <input
               placeholder="Catatan (contoh: Setor tunai ke admin)"
               value={depositNote}
@@ -329,7 +369,8 @@ export default function FinancePage() {
                       <td className="px-4 py-3 text-xs">
                         {overLimit ? (
                           <span className="rounded-full bg-[#d32f2f] px-2.5 py-0.5 font-semibold text-white">
-                            Melewati batas — wajib setor
+                            Melewati batas • kurang min.{' '}
+                            {rupiah(settings.courierMinBalance - (c.balance ?? 0))}
                           </span>
                         ) : (
                           <span className="text-zinc-500">Aman</span>
