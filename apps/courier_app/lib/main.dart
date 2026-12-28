@@ -1179,46 +1179,46 @@ class _HomeScreenState extends State<HomeScreen> {
                   Expanded(child: bodyWidget),
                 ],
               ),
-              bottomNavigationBar: Container(
-                decoration: BoxDecoration(
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 12,
-                      offset: const Offset(0, -2),
-                    ),
-                  ],
+              bottomNavigationBar: NavigationBarTheme(
+                data: NavigationBarThemeData(
+                  indicatorColor: GasTechColors.red.withValues(alpha: 0.14),
+                  labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                    final selected = states.contains(WidgetState.selected);
+                    return TextStyle(
+                      fontSize: 11,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? GasTechColors.red : Colors.grey.shade600,
+                    );
+                  }),
                 ),
-                child: BottomNavigationBar(
-                  type: BottomNavigationBarType.fixed,
-                  currentIndex: _tabIndex,
-                  selectedItemColor: GasTechColors.red,
-                  unselectedItemColor: Colors.grey.shade500,
-                  selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  unselectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                  onTap: (i) => setState(() => _tabIndex = i),
-                  items: [
-                    const BottomNavigationBarItem(
+                child: NavigationBar(
+                  height: 64,
+                  elevation: 3,
+                  selectedIndex: _tabIndex,
+                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                  destinations: [
+                    const NavigationDestination(
                       icon: Icon(Icons.home_outlined),
-                      activeIcon: Icon(Icons.home_rounded),
+                      selectedIcon: Icon(Icons.home_rounded, color: GasTechColors.red),
                       label: 'Beranda',
                     ),
-                    const BottomNavigationBarItem(
+                    const NavigationDestination(
                       icon: Icon(Icons.receipt_long_outlined),
-                      activeIcon: Icon(Icons.receipt_long_rounded),
+                      selectedIcon: Icon(Icons.receipt_long_rounded, color: GasTechColors.red),
                       label: 'Orderan',
                     ),
-                    const BottomNavigationBarItem(
+                    const NavigationDestination(
                       icon: Icon(Icons.account_balance_wallet_outlined),
-                      activeIcon: Icon(Icons.account_balance_wallet_rounded),
+                      selectedIcon:
+                          Icon(Icons.account_balance_wallet_rounded, color: GasTechColors.red),
                       label: 'Dompet',
                     ),
-                    const BottomNavigationBarItem(
+                    const NavigationDestination(
                       icon: Icon(Icons.campaign_outlined),
-                      activeIcon: Icon(Icons.campaign_rounded),
+                      selectedIcon: Icon(Icons.campaign_rounded, color: GasTechColors.red),
                       label: 'Promosi',
                     ),
-                    BottomNavigationBarItem(
+                    NavigationDestination(
                       icon: Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -1247,10 +1247,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                         ],
                       ),
-                      activeIcon: Stack(
+                      selectedIcon: Stack(
                         clipBehavior: Clip.none,
                         children: [
-                          const Icon(Icons.person_rounded),
+                          const Icon(Icons.person_rounded, color: GasTechColors.red),
                           if (profileBadgeCount > 0)
                             Positioned(
                               right: -6,
@@ -2238,51 +2238,62 @@ class _OrderListTabState extends State<_OrderListTab> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       children: [
+        // Header melengkung merah ala Nujek untuk Tab Orderan
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [GasTechColors.redDark, const Color(0xFF6B0F26)]
+                  : [GasTechColors.red, const Color(0xFFB71C1C)],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+          ),
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+            decoration: InputDecoration(
+              hintText: 'Cari kode order (GT-...) atau nama pelanggan',
+              prefixIcon: const Icon(Icons.search, size: 20, color: GasTechColors.red),
+              suffixIcon: _query.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 18),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                    )
+                  : null,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Column(
-            children: [
-              TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-                decoration: InputDecoration(
-                  hintText: 'Cari kode order (GT-...) atau nama pelanggan',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _chip('ALL', 'Semua'),
-                    const SizedBox(width: 6),
-                    _chip('ACTIVE', 'Aktif'),
-                    const SizedBox(width: 6),
-                    _chip('COMPLETED', 'Selesai'),
-                    const SizedBox(width: 10),
-                    _periodChip('ALL', 'Semua Waktu'),
-                    const SizedBox(width: 6),
-                    _periodChip('TODAY', 'Hari Ini'),
-                    const SizedBox(width: 6),
-                    _periodChip('WEEK', 'Minggu Ini'),
-                  ],
-                ),
-              ),
-            ],
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _chip('ALL', 'Semua'),
+                const SizedBox(width: 6),
+                _chip('ACTIVE', 'Aktif'),
+                const SizedBox(width: 6),
+                _chip('COMPLETED', 'Selesai'),
+                const SizedBox(width: 10),
+                _periodChip('ALL', 'Semua Waktu'),
+                const SizedBox(width: 6),
+                _periodChip('TODAY', 'Hari Ini'),
+                const SizedBox(width: 6),
+                _periodChip('WEEK', 'Minggu Ini'),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -2649,21 +2660,35 @@ class _WalletTabState extends State<_WalletTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card(
-          color: GasTechColors.black,
+        Container(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [GasTechColors.red, Color(0xFFB71C1C)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: GasTechColors.red.withValues(alpha: 0.28),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Saldo Dapat Ditarik', style: TextStyle(color: Colors.white70)),
+                const Text('Saldo Dapat Ditarik', style: TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 6),
                 Text(
-                  'Rp$balance',
+                  formatRp(balance),
                   style: TextStyle(
-                    color: balance < 0 ? Colors.red.shade300 : Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                    color: balance < 0 ? Colors.amberAccent : Colors.white,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 if (balance < 0)
@@ -2674,16 +2699,17 @@ class _WalletTabState extends State<_WalletTab> {
                       style: TextStyle(color: Colors.amberAccent, fontSize: 12),
                     ),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white38),
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      side: const BorderSide(color: Colors.white54),
                     ),
                     onPressed: () => showAdminCommissionQrisDialog(context),
-                    icon: const Icon(Icons.qr_code_2, color: Colors.amberAccent),
+                    icon: const Icon(Icons.qr_code_2, color: Colors.white),
                     label: const Text('Setor Komisi / Top-Up (QRIS GasTech)'),
                   ),
                 ),

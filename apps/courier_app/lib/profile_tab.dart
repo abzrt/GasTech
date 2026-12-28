@@ -837,14 +837,24 @@ class _ProfileTabState extends State<ProfileTab> {
 
         const SizedBox(height: 12),
 
-        // Pengaturan Akun & Aplikasi
+        // Pengaturan Akun & Aplikasi (gaya seragam Nujek)
         Card(
           child: Column(
             children: [
               ListTile(
-                leading: const Icon(Icons.chat_bubble_outline, color: GasTechColors.red),
-                title: const Text('Chat Admin GasTech'),
-                subtitle: const Text('Hubungi atau balas pesan admin secara langsung'),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.chat_bubble_outline, color: GasTechColors.red, size: 20),
+                ),
+                title: const Text('Chat Admin GasTech',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Hubungi atau balas pesan admin secara langsung',
+                    style: TextStyle(fontSize: 12)),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -872,9 +882,19 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.notifications_outlined, color: GasTechColors.red),
-                title: const Text('Pemberitahuan Admin'),
-                subtitle: const Text('Info, promo, dan pengumuman dari admin'),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.notifications_outlined, color: GasTechColors.red, size: 20),
+                ),
+                title: const Text('Pemberitahuan Admin',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Info, promo, dan pengumuman dari admin',
+                    style: TextStyle(fontSize: 12)),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -902,25 +922,60 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.verified_user_outlined, color: GasTechColors.red),
-                title: const Text('Perizinan Aplikasi'),
-                subtitle: const Text('GPS, lokasi latar belakang, notifikasi, kamera & baterai'),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.verified_user_outlined, color: GasTechColors.red, size: 20),
+                ),
+                title: const Text('Perizinan Aplikasi',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('GPS, lokasi latar belakang, notifikasi, kamera & baterai',
+                    style: TextStyle(fontSize: 12)),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showPermissionsSheet(context),
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.lock_outline, color: GasTechColors.red),
-                title: const Text('Ganti Password'),
-                subtitle: const Text('Ubah password login akun kurir'),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.lock_outline, color: GasTechColors.red, size: 20),
+                ),
+                title: const Text('Ganti Password',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Ubah password login akun kurir',
+                    style: TextStyle(fontSize: 12)),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _showChangePasswordDialog,
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
-                title: Text(isDark ? 'Mode Terang' : 'Mode Gelap'),
-                subtitle: const Text('Ubah tampilan aplikasi'),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    isDark ? Icons.light_mode : Icons.dark_mode,
+                    color: GasTechColors.red,
+                    size: 20,
+                  ),
+                ),
+                title: Text(
+                  isDark ? 'Mode Terang' : 'Mode Gelap',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Ubah tampilan aplikasi', style: TextStyle(fontSize: 12)),
                 trailing: Switch(
                   value: isDark,
                   activeColor: GasTechColors.red,
@@ -936,9 +991,18 @@ class _ProfileTabState extends State<ProfileTab> {
                       ? 'Versi terpasang: v${snap.data!.version} (Build ${snap.data!.buildNumber})'
                       : 'Periksa versi terbaru GasTech Kurir';
                   return ListTile(
-                    leading: const Icon(Icons.system_update),
-                    title: const Text('Cek Update APK'),
-                    subtitle: Text(ver),
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: GasTechColors.red.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.system_update, color: GasTechColors.red, size: 20),
+                    ),
+                    title: const Text('Cek Update APK',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    subtitle: Text(ver, style: const TextStyle(fontSize: 12)),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
                   );
@@ -946,10 +1010,19 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.logout, color: GasTechColors.red),
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.logout, color: GasTechColors.red, size: 20),
+                ),
                 title: const Text(
                   'Keluar Akun',
-                  style: TextStyle(color: GasTechColors.red, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                      fontSize: 14, color: GasTechColors.red, fontWeight: FontWeight.w700),
                 ),
                 onTap: _confirmLogout,
               ),
