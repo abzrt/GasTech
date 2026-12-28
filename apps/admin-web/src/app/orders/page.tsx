@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
@@ -81,7 +80,6 @@ export default function OrdersPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [actionMsg, setActionMsg] = useState('');
-  const [simulating, setSimulating] = useState(false);
 
   // Form Order Cepat
   const [customerWa, setCustomerWa] = useState('');
@@ -324,138 +322,6 @@ export default function OrdersPage() {
     }
   }
 
-  async function onSimulateOrder(mode: 'RIDE' | 'SHOP' | 'WA_LEAD') {
-    const activeArea = areas.find((a) => a.active);
-    if (!activeArea) {
-      setActionMsg('Belum ada wilayah aktif. Isi data awal wilayah dulu di Dashboard/Wilayah.');
-      return;
-    }
-    const isWaLead = mode === 'WA_LEAD';
-    const targetCourier = isWaLead
-      ? null
-      : (couriers.find((c) => c.status === 'ACTIVE' && c.isOnline) ??
-        couriers.find((c) => c.status === 'ACTIVE'));
-    if (!isWaLead && !targetCourier) {
-      setActionMsg('Belum ada akun kurir aktif. Tambahkan kurir dulu di menu Kurir.');
-      return;
-    }
-
-    setSimulating(true);
-    try {
-      const db = getFirebaseDb();
-      const isShop = mode === 'SHOP';
-      const fare = targetCourier?.vehicleType === 'CAR' ? 25000 : settings.tariffMotorCity;
-      const simItems: ShoppingItem[] = isShop
-        ? [
-            { name: 'Nasi Goreng Spesial', qty: 2, estPrice: 20000 },
-            { name: 'Es Teh Manis', qty: 2, estPrice: 5000 },
-          ]
-        : [];
-      const shoppingTotal = simItems.reduce((s, i) => s + i.qty * i.estPrice, 0);
-      const commission = calcCommission(fare, settings.commissionPercent);
-      const code = generateOrderCode();
-
-      await setDoc(
-        doc(db, 'customers', '6281234567890'),
-        { waNumber: '6281234567890', name: 'Budi (Simulasi)', updatedAt: serverTimestamp() },
-        { merge: true },
-      );
-
-      await addDoc(collection(db, 'orders'), {
-        code,
-        serviceType: isShop ? 'SHOP' : 'RIDE',
-        vehicleType: targetCourier?.vehicleType ?? 'MOTOR',
-        status: isWaLead ? 'SEARCHING' : 'ACCEPTED',
-        pickupAddress: isWaLead
-          ? 'Sesuai chat WA pelanggan'
-          : isShop
-            ? 'Warung Makan Nunukan (Simulasi Jastip)'
-            : 'Alun-Alun Nunukan (Simulasi)',
-        pickupLat: 4.135,
-        pickupLng: 117.665,
-        dropoffAddress: isWaLead ? 'Sesuai chat WA pelanggan' : 'Pelabuhan Tunon Taka (Simulasi)',
-        dropoffLat: 4.142,
-        dropoffLng: 117.672,
-        distanceKm: 1.1,
-        zoneClass: targetCourier?.vehicleType === 'CAR' ? 'CUSTOM' : 'CITY',
-        fare,
-        shoppingTotal,
-        commission,
-        courierNet: fare - commission,
-        note: isWaLead
-          ? 'Halo admin GasTech, saya mau pesan kurir custom. Mohon dibantu ya!'
-          : isShop
-            ? 'Simulasi Jastip / Titip Beli (jangan pedas, minta struk)'
-            : 'Order simulasi pengujian APK Kurir',
-        customerWa: '6281234567890',
-        customerName: 'Budi (Simulasi WA)',
-        courierId: targetCourier?.id ?? null,
-        courierName: targetCourier?.name ?? null,
-        areaId: activeArea.id,
-        areaName: activeArea.name,
-        payment: {
-          timing: 'ON_DELIVERY',
-          method: null,
-          amount: fare + shoppingTotal,
-          uniqueCode: 0,
-          status: 'PENDING',
-          markedBy: null,
-          paidAt: null,
-          flagged: false,
-          flagNote: null,
-        },
-        items: simItems,
-        settled: false,
-        createdBy: user?.uid ?? 'admin',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        completedAt: null,
-      });
-
-      setActionMsg(
-        isWaLead
-          ? `Simulasi Chat WA ${code} masuk ke daftar Orderan Masuk semua kurir ONLINE!`
-          : `Order simulasi ${isShop ? 'Jastip' : 'Ojek'} ${code} berhasil dikirim ke kurir ${targetCourier!.name}!`,
-      );
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : 'Gagal membuat simulasi order');
-    } finally {
-      setSimulating(false);
-    }
-  }
-
-  async function onClearSimulationData() {
-    const simOrders = orders.filter((o) => {
-      const hay = `${o.customerWa ?? ''} ${o.customerName ?? ''} ${o.pickupAddress ?? ''} ${o.dropoffAddress ?? ''} ${o.note ?? ''}`.toLowerCase();
-      return o.customerWa === '6281234567890' || hay.includes('simulasi');
-    });
-    if (
-      !window.confirm(
-        `Hapus ${simOrders.length} order simulasi, data tracking simulasi, dan pelanggan Budi (Simulasi)? Data order asli tidak akan terhapus.`,
-      )
-    ) {
-      return;
-    }
-    setSimulating(true);
-    try {
-      const db = getFirebaseDb();
-      for (const o of simOrders) {
-        await deleteDoc(doc(db, 'orders', o.id));
-        if (o.code) {
-          await deleteDoc(doc(db, 'publicTracking', o.code)).catch(() => {});
-        }
-      }
-      await deleteDoc(doc(db, 'customers', '6281234567890')).catch(() => {});
-      setActionMsg(
-        `Berhasil menghapus ${simOrders.length} order simulasi, tracking simulasi, dan pelanggan Budi (Simulasi).`,
-      );
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : 'Gagal menghapus data simulasi');
-    } finally {
-      setSimulating(false);
-    }
-  }
-
   async function saveCharterDetails(order: OrderDoc) {
     const fareNum = Math.max(0, Number(editCharterFare) || order.fare);
     const commission = calcCommission(fareNum, settings.commissionPercent);
@@ -584,39 +450,6 @@ export default function OrdersPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={simulating}
-            onClick={() => void onSimulateOrder('WA_LEAD')}
-            className="rounded-lg border border-green-600 bg-white px-3.5 py-2.5 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60"
-          >
-            {simulating ? 'Mengirim...' : 'Simulasi Chat WA Masuk'}
-          </button>
-          <button
-            type="button"
-            disabled={simulating}
-            onClick={() => void onSimulateOrder('RIDE')}
-            className="rounded-lg border border-[#111111] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#111111] hover:bg-zinc-100 disabled:opacity-60"
-          >
-            Simulasi Ojek
-          </button>
-          <button
-            type="button"
-            disabled={simulating}
-            onClick={() => void onSimulateOrder('SHOP')}
-            className="rounded-lg border border-[#d32f2f] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#d32f2f] hover:bg-red-50 disabled:opacity-60"
-          >
-            Simulasi Jastip
-          </button>
-          <button
-            type="button"
-            disabled={simulating}
-            onClick={() => void onClearSimulationData()}
-            className="flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-zinc-700 hover:border-red-400 hover:bg-red-50 hover:text-[#d32f2f] disabled:opacity-60"
-          >
-            <Trash2 className="h-4 w-4" />
-            Hapus Simulasi
-          </button>
           <button
             onClick={() => setShowForm((v) => !v)}
             className="flex items-center gap-2 rounded-lg bg-[#d32f2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#b71c1c]"
