@@ -553,21 +553,26 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 18),
+                        const Text('Nomor HP',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: _phoneCtrl,
                           keyboardType: TextInputType.phone,
                           decoration: const InputDecoration(
-                            labelText: 'Nomor HP',
                             hintText: '0812xxxxxxxx',
                             prefixIcon: Icon(Icons.phone_android, size: 20),
                           ),
                         ),
                         const SizedBox(height: 12),
+                        const Text('Password',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: _passCtrl,
                           obscureText: true,
                           decoration: const InputDecoration(
-                            labelText: 'Password',
+                            hintText: 'Masukkan password',
                             prefixIcon: Icon(Icons.lock_outline, size: 20),
                           ),
                         ),
@@ -2363,56 +2368,80 @@ class _OrderListTabState extends State<_OrderListTab> {
           child: Row(
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
-                  value: _filter,
-                  isDense: true,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Status',
-                    labelStyle: const TextStyle(fontSize: 12),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : GasTechColors.black,
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'ALL', child: Text('Semua')),
-                    DropdownMenuItem(value: 'ACTIVE', child: Text('Aktif')),
-                    DropdownMenuItem(value: 'COMPLETED', child: Text('Selesai')),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Status',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white60 : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      value: _filter,
+                      isDense: true,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : GasTechColors.black,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'ALL', child: Text('Semua')),
+                        DropdownMenuItem(value: 'ACTIVE', child: Text('Aktif')),
+                        DropdownMenuItem(value: 'COMPLETED', child: Text('Selesai')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _filter = v);
+                      },
+                    ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _filter = v);
-                  },
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: DropdownButtonFormField<String>(
-                  value: _period,
-                  isDense: true,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Waktu',
-                    labelStyle: const TextStyle(fontSize: 12),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : GasTechColors.black,
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'ALL', child: Text('Semua Waktu')),
-                    DropdownMenuItem(value: 'TODAY', child: Text('Hari Ini')),
-                    DropdownMenuItem(value: 'WEEK', child: Text('Minggu Ini')),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Waktu',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white60 : Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      value: _period,
+                      isDense: true,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : GasTechColors.black,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'ALL', child: Text('Semua Waktu')),
+                        DropdownMenuItem(value: 'TODAY', child: Text('Hari Ini')),
+                        DropdownMenuItem(value: 'WEEK', child: Text('Minggu Ini')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _period = v);
+                      },
+                    ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _period = v);
-                  },
                 ),
               ),
             ],
@@ -2981,12 +3010,14 @@ class _WalletTabState extends State<_WalletTab> {
               children: [
                 const Text('Ajukan Tarik Saldo',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+                const Text('Nominal (Rp)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _amountCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'Nominal (Rp)',
                     hintText: 'Contoh: 50000',
                     border: OutlineInputBorder(),
                   ),
@@ -3037,16 +3068,20 @@ class _WalletTabState extends State<_WalletTab> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+                Text(
+                  _destType == 'BANK' ? 'Pilih Nama Bank' : 'Pilih E-Wallet',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: (_destType == 'BANK' ? _bankOptions : _ewalletOptions)
                           .contains(_selectedProvider)
                       ? _selectedProvider
                       : (_destType == 'BANK' ? _bankOptions.first : _ewalletOptions.first),
                   isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: _destType == 'BANK' ? 'Pilih Nama Bank' : 'Pilih E-Wallet',
-                    border: const OutlineInputBorder(),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
                   ),
                   items: (_destType == 'BANK' ? _bankOptions : _ewalletOptions)
                       .map((name) => DropdownMenuItem(value: name, child: Text(name)))
@@ -3055,24 +3090,32 @@ class _WalletTabState extends State<_WalletTab> {
                     if (v != null) setState(() => _selectedProvider = v);
                   },
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+                Text(
+                  _destType == 'BANK'
+                      ? 'Nomor Rekening $_selectedProvider'
+                      : 'Nomor HP $_selectedProvider',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _accountNumCtrl,
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
-                    labelText: _destType == 'BANK'
-                        ? 'Nomor Rekening $_selectedProvider'
-                        : 'Nomor HP $_selectedProvider',
                     hintText: _destType == 'BANK' ? 'Contoh: 1234567890' : 'Contoh: 0812xxxxxxxx',
                     border: const OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
+                const Text(
+                  'Nama Pemilik Rekening / Akun',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _holderNameCtrl,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Nama Pemilik Rekening / Akun',
                     hintText: 'Sesuai nama di rekening / e-wallet',
                     border: OutlineInputBorder(),
                   ),
@@ -3720,11 +3763,13 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                   children: [
                     const Text('Detail Custom Order (sinkron ke Admin)',
                         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    const Text('Layanan',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
                     DropdownButtonFormField<String>(
                       value: _serviceType,
                       decoration: const InputDecoration(
-                        labelText: 'Layanan',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -3741,33 +3786,43 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                         }
                       }),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    Text(
+                      _serviceType == 'SHOP'
+                          ? 'Lokasi Beli / Toko / Warung'
+                          : _serviceType == 'SEND'
+                              ? 'Alamat Ambil Barang / Pengirim'
+                              : _serviceType == 'CHARTER'
+                                  ? 'Alamat Jemput (Rumah)'
+                                  : 'Titik Jemput Penumpang',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
                     TextField(
                       controller: _pickupCtrl,
-                      decoration: InputDecoration(
-                        labelText: _serviceType == 'SHOP'
-                            ? 'Lokasi Beli / Toko / Warung'
-                            : _serviceType == 'SEND'
-                                ? 'Alamat Ambil Barang / Pengirim'
-                                : _serviceType == 'CHARTER'
-                                    ? 'Alamat Jemput (Rumah)'
-                                    : 'Titik Jemput Penumpang',
-                        border: const OutlineInputBorder(),
+                      decoration: const InputDecoration(
+                        hintText: 'Masukkan alamat...',
+                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    Text(
+                      _serviceType == 'SHOP'
+                          ? 'Alamat Antar Pelanggan'
+                          : _serviceType == 'SEND'
+                              ? 'Alamat Penerima Barang'
+                              : _serviceType == 'CHARTER'
+                                  ? 'Alamat Tujuan (Sekolah / Lokasi)'
+                                  : 'Alamat Tujuan Penumpang',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
                     TextField(
                       controller: _dropoffCtrl,
-                      decoration: InputDecoration(
-                        labelText: _serviceType == 'SHOP'
-                            ? 'Alamat Antar Pelanggan'
-                            : _serviceType == 'SEND'
-                                ? 'Alamat Penerima Barang'
-                                : _serviceType == 'CHARTER'
-                                    ? 'Alamat Tujuan (Sekolah / Lokasi)'
-                                    : 'Alamat Tujuan Penumpang',
-                        border: const OutlineInputBorder(),
+                      decoration: const InputDecoration(
+                        hintText: 'Masukkan alamat tujuan...',
+                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -3865,49 +3920,70 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                         ),
                       ],
                     ],
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: _fareCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Ongkos (Rp)',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Ongkos (Rp)',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              TextField(
+                                controller: _fareCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  hintText: '10000',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         if (_serviceType == 'SHOP') ...[
                           const SizedBox(width: 8),
                           Expanded(
-                            child: TextField(
-                              controller: _shoppingCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Total Belanja (Rp)',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Total Belanja (Rp)',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 4),
+                                TextField(
+                                  controller: _shoppingCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    hintText: '0',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    Text(
+                      _serviceType == 'SHOP'
+                          ? 'Catatan Belanja (pedas, merek, dll.)'
+                          : _serviceType == 'SEND'
+                              ? 'Detail Barang & Penerima'
+                              : _serviceType == 'CHARTER'
+                                  ? 'Catatan Carteran (nama anak, jam, dll.)'
+                                  : 'Catatan Penumpang (patokan, dll.)',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
                     TextField(
                       controller: _noteCtrl,
                       maxLines: 2,
-                      decoration: InputDecoration(
-                        labelText: _serviceType == 'SHOP'
-                            ? 'Catatan Belanja (pedas, merek, dll.)'
-                            : _serviceType == 'SEND'
-                                ? 'Detail Barang & Penerima'
-                                : _serviceType == 'CHARTER'
-                                    ? 'Catatan Carteran (nama anak, jam, dll.)'
-                                    : 'Catatan Penumpang (patokan, dll.)',
-                        border: const OutlineInputBorder(),
+                      decoration: const InputDecoration(
+                        hintText: 'Tulis catatan tambahan...',
+                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),

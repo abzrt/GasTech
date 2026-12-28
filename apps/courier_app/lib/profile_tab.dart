@@ -488,32 +488,41 @@ class _ProfileTabState extends State<ProfileTab> {
           title: const Text('Ganti Password'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text('Password Lama', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 5),
               TextField(
                 controller: oldCtrl,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: 'Password Lama',
+                  hintText: 'Masukkan password lama',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 10),
+              const Text('Password Baru (min. 6 karakter)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 5),
               TextField(
                 controller: newCtrl,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: 'Password Baru (min. 6 karakter)',
+                  hintText: 'Masukkan password baru',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 10),
+              const Text('Ulangi Password Baru',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 5),
               TextField(
                 controller: confirmCtrl,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: 'Ulangi Password Baru',
+                  hintText: 'Ketik ulang password baru',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -722,12 +731,17 @@ class _ProfileTabState extends State<ProfileTab> {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 14),
+                const Text(
+                  'Nama Lengkap',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _nameCtrl,
                   enabled: _isActive,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
-                    labelText: 'Nama Lengkap',
+                    hintText: 'Masukkan nama lengkap',
                     prefixIcon: Icon(Icons.badge_outlined),
                     border: OutlineInputBorder(),
                   ),
@@ -782,12 +796,16 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ),
                 const SizedBox(height: 14),
+                Text(
+                  _vehicleType == 'CAR' ? 'Merk & Tipe Mobil' : 'Merk & Tipe Motor',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _vehicleNameCtrl,
                   enabled: _isActive,
                   textCapitalization: TextCapitalization.words,
                   decoration: InputDecoration(
-                    labelText: _vehicleType == 'CAR' ? 'Merk & Tipe Mobil' : 'Merk & Tipe Motor',
                     hintText: _vehicleType == 'CAR'
                         ? 'Contoh: Toyota Avanza Putih'
                         : 'Contoh: Honda Beat Hitam',
@@ -798,18 +816,27 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 ),
                 const SizedBox(height: 14),
+                const Text(
+                  'Nomor Plat Kendaraan',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _plateCtrl,
                   enabled: _isActive,
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
-                    labelText: 'Nomor Plat Kendaraan',
                     hintText: 'Contoh: KU 1234 AB',
                     prefixIcon: Icon(Icons.pin_outlined),
                     border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 14),
+                const Text(
+                  'Wilayah Operasional',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: _areasStream,
                   builder: (context, snap) {
@@ -821,7 +848,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     return DropdownButtonFormField<String>(
                       value: currentVal,
                       decoration: const InputDecoration(
-                        labelText: 'Wilayah Operasional',
+                        hintText: 'Pilih wilayah operasional',
                         prefixIcon: Icon(Icons.map_outlined),
                         border: OutlineInputBorder(),
                       ),

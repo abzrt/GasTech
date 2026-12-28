@@ -230,12 +230,16 @@ class _PromoTabState extends State<PromoTab> {
         const SizedBox(height: 12),
 
         // Kustomisasi singkat
+        const Text(
+          'Tagline / Slogan Promosi Anda',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
         TextField(
           controller: _taglineCtrl,
           maxLength: 60,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
-            labelText: 'Tagline / Slogan Promosi Anda',
             hintText: 'Contoh: Siap jemput cepat, amanah & ramah!',
             border: OutlineInputBorder(),
             isDense: true,
