@@ -55,6 +55,13 @@ function TrackContent() {
   const [ratingError, setRatingError] = useState('');
 
   useEffect(() => {
+    if (initialCode) {
+      setInputCode(initialCode);
+      setActiveCode(initialCode);
+    }
+  }, [initialCode]);
+
+  useEffect(() => {
     if (!activeCode || !isFirebaseConfigured) return;
     setNotFound(false);
     setExistingRating(null);

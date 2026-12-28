@@ -552,18 +552,17 @@ export default function BroadcastsPage() {
 
             <div className="mb-3">
               <div className="mb-1.5 text-xs font-semibold text-zinc-600">Template Cepat</div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto">
                 {COURIER_TEMPLATES.map((tpl) => (
                   <button
                     key={tpl.label}
                     type="button"
-                    title={tpl.label}
                     onClick={() => {
                       setCCategory(tpl.category);
                       setCTitle(tpl.title);
                       setCMessage(tpl.message);
                     }}
-                    className="cursor-pointer truncate rounded-full border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-center text-[11px] font-medium text-zinc-700 hover:border-[#d32f2f] hover:text-[#d32f2f]"
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-[#d32f2f] hover:text-[#d32f2f]"
                   >
                     {tpl.label}
                   </button>
@@ -777,18 +776,17 @@ export default function BroadcastsPage() {
 
               <div className="mb-3">
                 <div className="mb-1.5 text-xs font-semibold text-zinc-600">Template Cepat</div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto">
                   {CUSTOMER_TEMPLATES.map((tpl) => (
                     <button
                       key={tpl.label}
                       type="button"
-                      title={tpl.label}
                       onClick={() => {
                         setUCategory(tpl.category);
                         setUTitle(tpl.title);
                         setUMessage(tpl.message);
                       }}
-                      className="cursor-pointer truncate rounded-full border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-center text-[11px] font-medium text-zinc-700 hover:border-green-600 hover:text-green-700"
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-green-600 hover:text-green-700"
                     >
                       {tpl.label}
                     </button>
