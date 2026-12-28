@@ -294,37 +294,32 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
 
           return Column(
         children: [
-          Container(
-            width: double.infinity,
-            color: isClosed
-                ? (isDark ? Colors.grey.shade900 : Colors.grey.shade200)
-                : (isDark ? Colors.green.shade900.withValues(alpha: 0.4) : Colors.green.shade50),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Row(
-              children: [
-                Icon(
-                  isClosed ? Icons.lock_outline : Icons.verified_user,
-                  size: 16,
-                  color: isClosed ? Colors.grey.shade600 : Colors.green.shade700,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isClosed
-                        ? 'Sesi chat telah ditutup otomatis karena pesanan ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.'
-                        : 'Chat & lokasi diteruskan lewat Bot Resmi GasTech — nomor pribadi tetap aman.',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isClosed
-                          ? (isDark ? Colors.white70 : Colors.black54)
-                          : (isDark ? Colors.green.shade200 : Colors.green.shade900),
-                      fontWeight: FontWeight.w500,
+          if (isClosed)
+            Container(
+              width: double.infinity,
+              color: isDark ? Colors.grey.shade900 : Colors.grey.shade200,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline,
+                    size: 16,
+                    color: Colors.grey.shade600,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Sesi chat telah ditutup otomatis karena pesanan ${orderStatus == 'CANCELLED' ? 'dibatalkan' : 'selesai'}.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDark ? Colors.white70 : Colors.black54,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _messagesStream,

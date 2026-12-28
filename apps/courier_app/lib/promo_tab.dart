@@ -242,27 +242,6 @@ class _PromoTabState extends State<PromoTab> {
             counterText: '',
           ),
         ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.green.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.verified_user, size: 16, color: Colors.green),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Kontak poster otomatis menggunakan WA Resmi GasTech (${_formatPhoneDisplay(_activeWa)}) — nomor pribadi Anda tetap aman.',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                ),
-              ),
-            ],
-          ),
-        ),
         const SizedBox(height: 14),
 
         // Preview Poster yang di-capture jadi PNG HD

@@ -1075,29 +1075,22 @@ class _ProfileTabState extends State<ProfileTab> {
                 onTap: () => widget.onToggleTheme(),
               ),
               const Divider(height: 1),
-              FutureBuilder<PackageInfo>(
-                future: PackageInfo.fromPlatform(),
-                builder: (context, snap) {
-                  final ver = snap.hasData
-                      ? 'Versi terpasang: v${snap.data!.version} (Build ${snap.data!.buildNumber})'
-                      : 'Periksa versi terbaru GasTech Kurir';
-                  return ListTile(
-                    leading: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: GasTechColors.red.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.system_update, color: GasTechColors.red, size: 20),
-                    ),
-                    title: const Text('Cek Update APK',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    subtitle: Text(ver, style: const TextStyle(fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
-                  );
-                },
+              ListTile(
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: GasTechColors.red.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.system_update, color: GasTechColors.red, size: 20),
+                ),
+                title: const Text('Cek Update APK',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Periksa pembaruan aplikasi',
+                    style: TextStyle(fontSize: 12)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => AppUpdater.checkAndPrompt(context, silentIfLatest: false),
               ),
               const Divider(height: 1),
               ListTile(

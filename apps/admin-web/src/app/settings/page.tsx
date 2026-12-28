@@ -13,7 +13,7 @@ export default function SettingsPage() {
   const [waStatus, setWaStatus] = useState('');
   const [waBusy, setWaBusy] = useState(false);
 
-  async function checkFonnteStatus() {
+  async function checkWaGatewayStatus() {
     const base = (data.waGatewayUrl ?? '').trim().replace(/\/+$/, '');
     if (!base) {
       setWaStatus('Isi URL WA Gateway (Vercel) terlebih dahulu lalu klik Simpan.');
@@ -130,11 +130,6 @@ export default function SettingsPage() {
           onChange={(v) => setData({ ...data, tariffMotorCity: v })}
         />
         <NumberField
-          label="Tarif Motor Luar Kota (Rp)"
-          value={data.tariffMotorOutside}
-          onChange={(v) => setData({ ...data, tariffMotorOutside: v })}
-        />
-        <NumberField
           label="Komisi Platform (%)"
           value={data.commissionPercent}
           onChange={(v) => setData({ ...data, commissionPercent: v })}
@@ -144,16 +139,6 @@ export default function SettingsPage() {
           value={data.courierMinBalance}
           allowNegative
           onChange={(v) => setData({ ...data, courierMinBalance: v })}
-        />
-        <NumberField
-          label="Minimal Tarik Saldo (Rp)"
-          value={data.withdrawalMin}
-          onChange={(v) => setData({ ...data, withdrawalMin: v })}
-        />
-        <NumberField
-          label="Timeout Tawaran Order ke Kurir (detik)"
-          value={data.offerTimeoutSec}
-          onChange={(v) => setData({ ...data, offerTimeoutSec: v })}
         />
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-700">
@@ -184,7 +169,7 @@ export default function SettingsPage() {
             <button
               type="button"
               disabled={waBusy}
-              onClick={() => void checkFonnteStatus()}
+              onClick={() => void checkWaGatewayStatus()}
               className="cursor-pointer rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#111111] hover:bg-zinc-100 disabled:opacity-60"
             >
               {waBusy ? 'Memeriksa...' : 'Cek Koneksi WA Gateway'}
