@@ -187,44 +187,64 @@ class _PromoTabState extends State<PromoTab> {
         ),
         const SizedBox(height: 14),
 
-        // Pilihan Template
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        // Pilihan Template (3 tombol sejajar rapi)
+        Row(
           children: [
-            ChoiceChip(
-              label: const Text('Status WA (9:16)'),
-              selected: _style == PromoTemplateStyle.story,
-              selectedColor: GasTechColors.red,
-              labelStyle: TextStyle(
-                color: _style == PromoTemplateStyle.story ? Colors.white : null,
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
+            for (final opt in [
+              (style: PromoTemplateStyle.story, title: 'Status WA', sub: '9:16'),
+              (style: PromoTemplateStyle.feed, title: 'Feed Persegi', sub: '1:1'),
+              (style: PromoTemplateStyle.card, title: 'Kartu Mitra', sub: 'Profil'),
+            ]) ...[
+              if (opt.style != PromoTemplateStyle.story) const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _style = opt.style),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: _style == opt.style
+                          ? GasTechColors.red
+                          : (isDark ? GasTechColors.darkCard : Colors.white),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _style == opt.style
+                            ? GasTechColors.red
+                            : (isDark ? Colors.white12 : Colors.grey.shade300),
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          opt.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _style == opt.style
+                                ? Colors.white
+                                : (isDark ? Colors.white : GasTechColors.black),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          opt.sub,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                            color: _style == opt.style
+                                ? Colors.white70
+                                : (isDark ? Colors.white54 : Colors.grey.shade600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              onSelected: (_) => setState(() => _style = PromoTemplateStyle.story),
-            ),
-            ChoiceChip(
-              label: const Text('Feed Persegi (1:1)'),
-              selected: _style == PromoTemplateStyle.feed,
-              selectedColor: GasTechColors.red,
-              labelStyle: TextStyle(
-                color: _style == PromoTemplateStyle.feed ? Colors.white : null,
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-              ),
-              onSelected: (_) => setState(() => _style = PromoTemplateStyle.feed),
-            ),
-            ChoiceChip(
-              label: const Text('Kartu Mitra'),
-              selected: _style == PromoTemplateStyle.card,
-              selectedColor: GasTechColors.red,
-              labelStyle: TextStyle(
-                color: _style == PromoTemplateStyle.card ? Colors.white : null,
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-              ),
-              onSelected: (_) => setState(() => _style = PromoTemplateStyle.card),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
