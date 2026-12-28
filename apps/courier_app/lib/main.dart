@@ -2730,18 +2730,37 @@ class _WalletTabState extends State<_WalletTab> {
                 const SizedBox(height: 6),
                 Text(
                   formatRp(balance),
-                  style: TextStyle(
-                    color: balance < 0 ? Colors.amberAccent : Colors.white,
+                  style: const TextStyle(
+                    color: Colors.white,
                     fontSize: 30,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 if (balance < 0)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Saldo minus (komisi 10% dari order Cash / QRIS Kurir). Silakan setor ke QRIS GasTech.',
-                      style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline_rounded, color: Colors.white, size: 16),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Saldo minus (komisi 10% dari order Cash / QRIS Kurir). Silakan setor ke QRIS GasTech.',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 const SizedBox(height: 14),
