@@ -192,7 +192,8 @@ Future<void> sendDigitalReceiptWa(Map<String, dynamic> order, String courierName
   final wa = (order['customerWa'] ?? '').toString();
   if (wa.isEmpty) return;
   final code = (order['code'] ?? '-').toString();
-  final service = _serviceLabel[order['serviceType']] ?? (order['serviceType'] ?? '-').toString();
+  final service = serviceDisplayName(order);
+  final svcType = (order['serviceType'] ?? '').toString();
   final pickup = (order['pickupAddress'] ?? '-').toString();
   final dropoff = (order['dropoffAddress'] ?? '-').toString();
   final fare = ((order['fare'] ?? 0) as num).round();
@@ -209,8 +210,8 @@ Future<void> sendDigitalReceiptWa(Map<String, dynamic> order, String courierName
     'Layanan: $service',
     'Kurir: $courierName',
     '──────────────────',
-    'Jemput: $pickup',
-    'Tujuan: $dropoff',
+    '${pickupLabelFor(svcType)}: $pickup',
+    '${dropoffLabelFor(svcType)}: $dropoff',
   ];
   if (items.isNotEmpty) {
     lines.add('Daftar Belanja:');
@@ -297,11 +298,44 @@ const _statusLabel = {
 };
 
 const _serviceLabel = {
-  'RIDE': 'Ojek / Antar',
+  'RIDE': 'Ojek Motor',
   'SEND': 'Kirim Barang',
   'SHOP': 'Jastip / Titip Beli',
-  'CHARTER': 'Carteran / Antar Jemput Sekolah',
+  'CHARTER': 'Carteran Sekolah',
 };
+
+String serviceDisplayName(Map<String, dynamic> order) {
+  final st = (order['serviceType'] ?? '').toString();
+  final vt = (order['vehicleType'] ?? '').toString();
+  if (st == 'RIDE' && vt == 'CAR') return 'Antar Jemput (Mobil)';
+  return _serviceLabel[st] ?? st;
+}
+
+String pickupLabelFor(String? serviceType) {
+  switch (serviceType) {
+    case 'SHOP':
+      return 'Lokasi Beli';
+    case 'SEND':
+      return 'Ambil Barang';
+    case 'CHARTER':
+      return 'Jemput (Rumah)';
+    default:
+      return 'Jemput';
+  }
+}
+
+String dropoffLabelFor(String? serviceType) {
+  switch (serviceType) {
+    case 'SHOP':
+      return 'Antar ke';
+    case 'SEND':
+      return 'Kirim ke';
+    case 'CHARTER':
+      return 'Sekolah / Tujuan';
+    default:
+      return 'Tujuan';
+  }
+}
 
 const _nextActionLabel = {
   'ACCEPTED': 'Tiba di Titik Jemput',
@@ -2045,7 +2079,7 @@ class _OrdersTab extends StatelessWidget {
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
                                         Text(
-                                          '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? o['serviceType']}',
+                                          '${o['code'] ?? '-'} • ${serviceDisplayName(o)}',
                                           style: const TextStyle(fontWeight: FontWeight.bold),
                                         ),
                                         Text(
@@ -2069,9 +2103,11 @@ class _OrdersTab extends StatelessWidget {
                                       ),
                                     ],
                                     const SizedBox(height: 6),
-                                    Text('Jemput: ${o['pickupAddress'] ?? '-'}',
+                                    Text(
+                                        '${pickupLabelFor(o['serviceType']?.toString())}: ${o['pickupAddress'] ?? '-'}',
                                         style: const TextStyle(fontSize: 12)),
-                                    Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
+                                    Text(
+                                        '${dropoffLabelFor(o['serviceType']?.toString())}: ${o['dropoffAddress'] ?? '-'}',
                                         style: const TextStyle(fontSize: 12)),
                                     const SizedBox(height: 10),
                                     ElevatedButton(
@@ -2269,18 +2305,6 @@ class _OrderListTabState extends State<_OrderListTab> {
     super.dispose();
   }
 
-  Widget _periodChip(String key, String label) {
-    final active = _period == key;
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11)),
-      selected: active,
-      selectedColor: GasTechColors.black,
-      labelStyle: TextStyle(color: active ? Colors.white : null, fontWeight: FontWeight.w600),
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => setState(() => _period = key),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2321,24 +2345,63 @@ class _OrderListTabState extends State<_OrderListTab> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _chip('ALL', 'Semua'),
-                const SizedBox(width: 6),
-                _chip('ACTIVE', 'Aktif'),
-                const SizedBox(width: 6),
-                _chip('COMPLETED', 'Selesai'),
-                const SizedBox(width: 10),
-                _periodChip('ALL', 'Semua Waktu'),
-                const SizedBox(width: 6),
-                _periodChip('TODAY', 'Hari Ini'),
-                const SizedBox(width: 6),
-                _periodChip('WEEK', 'Minggu Ini'),
-              ],
-            ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _filter,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Status',
+                    labelStyle: const TextStyle(fontSize: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : GasTechColors.black,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'ALL', child: Text('Semua')),
+                    DropdownMenuItem(value: 'ACTIVE', child: Text('Aktif')),
+                    DropdownMenuItem(value: 'COMPLETED', child: Text('Selesai')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _filter = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _period,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Waktu',
+                    labelStyle: const TextStyle(fontSize: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : GasTechColors.black,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'ALL', child: Text('Semua Waktu')),
+                    DropdownMenuItem(value: 'TODAY', child: Text('Hari Ini')),
+                    DropdownMenuItem(value: 'WEEK', child: Text('Minggu Ini')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _period = v);
+                  },
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -2403,7 +2466,7 @@ class _OrderListTabState extends State<_OrderListTab> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                '${o['code'] ?? '-'} • ${_serviceLabel[o['serviceType']] ?? ''}',
+                                '${o['code'] ?? '-'} • ${serviceDisplayName(o)}',
                                 style: const TextStyle(fontWeight: FontWeight.bold),
                               ),
                               Text(
@@ -2422,9 +2485,11 @@ class _OrderListTabState extends State<_OrderListTab> {
                           Text(
                               'Pelanggan: ${o['customerName'] ?? '-'} (${maskWa((o['customerWa'] ?? '').toString())})',
                               style: const TextStyle(fontSize: 13)),
-                          Text('Jemput: ${o['pickupAddress'] ?? '-'}',
+                          Text(
+                              '${pickupLabelFor(o['serviceType']?.toString())}: ${o['pickupAddress'] ?? '-'}',
                               style: const TextStyle(fontSize: 12)),
-                          Text('Tujuan: ${o['dropoffAddress'] ?? '-'}',
+                          Text(
+                              '${dropoffLabelFor(o['serviceType']?.toString())}: ${o['dropoffAddress'] ?? '-'}',
                               style: const TextStyle(fontSize: 12)),
                           if ((o['charterSchedule'] ?? '').toString().isNotEmpty ||
                               (o['charterDuration'] ?? '').toString().isNotEmpty) ...[
@@ -2492,17 +2557,6 @@ class _OrderListTabState extends State<_OrderListTab> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _chip(String key, String label) {
-    final selected = _filter == key;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      selectedColor: GasTechColors.red,
-      labelStyle: TextStyle(color: selected ? Colors.white : null, fontSize: 12),
-      onSelected: (_) => setState(() => _filter = key),
     );
   }
 }
