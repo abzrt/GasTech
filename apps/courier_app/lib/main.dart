@@ -1179,106 +1179,151 @@ class _HomeScreenState extends State<HomeScreen> {
                   Expanded(child: bodyWidget),
                 ],
               ),
-              bottomNavigationBar: NavigationBarTheme(
-                data: NavigationBarThemeData(
-                  indicatorColor: GasTechColors.red.withValues(alpha: 0.14),
-                  labelTextStyle: WidgetStateProperty.resolveWith((states) {
-                    final selected = states.contains(WidgetState.selected);
-                    return TextStyle(
-                      fontSize: 11,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected ? GasTechColors.red : Colors.grey.shade600,
-                    );
-                  }),
-                ),
-                child: NavigationBar(
-                  height: 64,
-                  elevation: 3,
-                  selectedIndex: _tabIndex,
-                  onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                  destinations: [
-                    const NavigationDestination(
-                      icon: Icon(Icons.home_outlined),
-                      selectedIcon: Icon(Icons.home_rounded, color: GasTechColors.red),
+              bottomNavigationBar: Builder(
+                builder: (navCtx) {
+                  final isDark = Theme.of(navCtx).brightness == Brightness.dark;
+                  const navItems = [
+                    (
+                      icon: Icons.home_outlined,
+                      activeIcon: Icons.home_rounded,
                       label: 'Beranda',
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.receipt_long_outlined),
-                      selectedIcon: Icon(Icons.receipt_long_rounded, color: GasTechColors.red),
+                    (
+                      icon: Icons.receipt_long_outlined,
+                      activeIcon: Icons.receipt_long_rounded,
                       label: 'Orderan',
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.account_balance_wallet_outlined),
-                      selectedIcon:
-                          Icon(Icons.account_balance_wallet_rounded, color: GasTechColors.red),
+                    (
+                      icon: Icons.account_balance_wallet_outlined,
+                      activeIcon: Icons.account_balance_wallet_rounded,
                       label: 'Dompet',
                     ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.campaign_outlined),
-                      selectedIcon: Icon(Icons.campaign_rounded, color: GasTechColors.red),
+                    (
+                      icon: Icons.campaign_outlined,
+                      activeIcon: Icons.campaign_rounded,
                       label: 'Promosi',
                     ),
-                    NavigationDestination(
-                      icon: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          const Icon(Icons.person_outline_rounded),
-                          if (profileBadgeCount > 0)
-                            Positioned(
-                              right: -6,
-                              top: -4,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: GasTechColors.red,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
-                                child: Text(
-                                  profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      selectedIcon: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          const Icon(Icons.person_rounded, color: GasTechColors.red),
-                          if (profileBadgeCount > 0)
-                            Positioned(
-                              right: -6,
-                              top: -4,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: GasTechColors.red,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
-                                child: Text(
-                                  profileBadgeCount > 9 ? '9+' : '$profileBadgeCount',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                    (
+                      icon: Icons.person_outline_rounded,
+                      activeIcon: Icons.person_rounded,
                       label: 'Profil',
                     ),
-                  ],
-                ),
+                  ];
+
+                  return SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                      child: Container(
+                        height: 64,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isDark ? GasTechColors.darkCard : GasTechColors.white,
+                          borderRadius: BorderRadius.circular(32),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.black.withValues(alpha: 0.06),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: List.generate(navItems.length, (i) {
+                            final item = navItems[i];
+                            final selected = _tabIndex == i;
+                            final inactiveColor =
+                                isDark ? Colors.grey.shade400 : Colors.grey.shade600;
+                            final iconColor = selected ? GasTechColors.red : inactiveColor;
+
+                            Widget iconWidget = Icon(
+                              selected ? item.activeIcon : item.icon,
+                              size: 22,
+                              color: iconColor,
+                            );
+
+                            if (i == 4 && profileBadgeCount > 0) {
+                              iconWidget = Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  iconWidget,
+                                  Positioned(
+                                    right: -7,
+                                    top: -4,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 4, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: GasTechColors.red,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      constraints:
+                                          const BoxConstraints(minWidth: 15, minHeight: 15),
+                                      child: Text(
+                                        profileBadgeCount > 9
+                                            ? '9+'
+                                            : '$profileBadgeCount',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }
+
+                            return Expanded(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => setState(() => _tabIndex = i),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutCubic,
+                                  height: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? GasTechColors.red
+                                            .withValues(alpha: isDark ? 0.22 : 0.12)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(26),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      iconWidget,
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        item.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: iconColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             );
