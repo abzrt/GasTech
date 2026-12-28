@@ -12,7 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
+import { Download, Pencil, Plus, Power, Star, Trash2, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
 import { normalizePhone, phoneToCourierEmail, rupiah, VEHICLE_LABEL } from '@/lib/geo';
@@ -483,23 +483,30 @@ export default function CouriersPage() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <div className="inline-flex items-center gap-1.5">
+                  <div className="inline-flex items-center gap-1">
                     <button
                       type="button"
+                      title="Edit kurir"
                       onClick={() => startEdit(c)}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-zinc-100"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
                     >
-                      <Pencil className="h-3 w-3" /> Edit
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
+                      title={c.status === 'ACTIVE' ? 'Nonaktifkan kurir' : 'Aktifkan kurir'}
                       onClick={() => void toggleStatus(c)}
-                      className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+                        c.status === 'ACTIVE'
+                          ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                          : 'border-green-200 text-green-700 hover:bg-green-50'
+                      }`}
                     >
-                      {c.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                      <Power className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
+                      title="Hapus kurir"
                       onClick={async () => {
                         if (
                           !window.confirm(
@@ -510,9 +517,9 @@ export default function CouriersPage() {
                         }
                         await deleteDoc(doc(getFirebaseDb(), 'couriers', c.id));
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-[#d32f2f] hover:bg-red-50"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-[#d32f2f] hover:bg-red-50"
                     >
-                      <Trash2 className="h-3 w-3" /> Hapus
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </td>

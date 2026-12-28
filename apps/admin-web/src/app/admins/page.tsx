@@ -12,7 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Power, ShieldCheck, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth, type AdminRole } from '@/lib/auth';
 import { createCourierAuthAccount, getFirebaseDb } from '@/lib/firebase';
@@ -239,29 +239,36 @@ export default function AdminsPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {isOwner && (
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          title="Edit nama admin"
                           onClick={() => void onEditName(a)}
-                          className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
                         >
-                          <Pencil className="h-3 w-3" /> Edit
+                          <Pencil className="h-3.5 w-3.5" />
                         </button>
                         {!isSelf && (
                           <>
                             <button
                               type="button"
+                              title={a.active ? 'Nonaktifkan admin' : 'Aktifkan admin'}
                               onClick={() => void toggleActive(a)}
-                              className="rounded border border-zinc-300 px-2.5 py-1 text-xs hover:bg-zinc-50"
+                              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+                                a.active
+                                  ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                                  : 'border-green-200 text-green-700 hover:bg-green-50'
+                              }`}
                             >
-                              {a.active ? 'Nonaktifkan' : 'Aktifkan'}
+                              <Power className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
+                              title="Hapus admin"
                               onClick={() => void onDelete(a)}
-                              className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs text-[#d32f2f] hover:bg-red-50"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-[#d32f2f] hover:bg-red-50"
                             >
-                              <Trash2 className="h-3 w-3" /> Hapus
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </>
                         )}

@@ -238,7 +238,7 @@ export default function CourierChatPage() {
 
       <div className="grid h-[calc(100vh-195px)] min-h-[500px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs md:grid-cols-12">
         {/* Daftar Kurir */}
-        <div className="flex flex-col border-b border-zinc-200 md:col-span-4 md:border-b-0 md:border-r">
+        <div className="flex min-h-0 flex-col overflow-hidden border-b border-zinc-200 md:col-span-4 md:border-b-0 md:border-r">
           <div className="border-b border-zinc-100 p-3">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-400" />
@@ -251,7 +251,7 @@ export default function CourierChatPage() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-zinc-100">
+          <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-zinc-100">
             {sortedCouriers.length === 0 && (
               <div className="p-6 text-center text-xs text-zinc-400">
                 Tidak ada kurir ditemukan.
@@ -322,7 +322,7 @@ export default function CourierChatPage() {
         </div>
 
         {/* Ruang Chat */}
-        <div className="flex flex-col bg-zinc-50 md:col-span-8">
+        <div className="flex min-h-0 flex-col overflow-hidden bg-zinc-50 md:col-span-8">
           {!selectedCourier ? (
             <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-zinc-400">
               <MessageSquare className="mb-3 h-12 w-12 opacity-30" />
@@ -396,7 +396,7 @@ export default function CourierChatPage() {
               </div>
 
               {/* Daftar Pesan */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
                 {messages.length === 0 && (
                   <div className="py-12 text-center text-xs text-zinc-400">
                     Belum ada percakapan dengan {selectedCourier.name}. Kirim pesan pertama di
