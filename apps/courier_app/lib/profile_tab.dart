@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -179,6 +180,113 @@ class _ProfileTabState extends State<ProfileTab> {
     }
   }
 
+  String _extractQrisMerchantName(String raw) {
+    var i = 0;
+    while (i + 4 <= raw.length) {
+      final tag = raw.substring(i, i + 2);
+      final len = int.tryParse(raw.substring(i + 2, i + 4));
+      if (len == null || i + 4 + len > raw.length) break;
+      final val = raw.substring(i + 4, i + 4 + len).trim();
+      if (tag == '59' && val.isNotEmpty) return val;
+      i += 4 + len;
+    }
+    return '';
+  }
+
+  Future<Uint8List> _composeLabeledQrCard(Uint8List qrPngBytes, String ownerLabel) async {
+    final codec = await ui.instantiateImageCodec(qrPngBytes);
+    final frame = await codec.getNextFrame();
+    final qrImage = frame.image;
+
+    const cardW = 600.0;
+    const cardH = 690.0;
+    const qrDrawSize = 480.0;
+    const qrLeft = (cardW - qrDrawSize) / 2;
+    const qrTop = 152.0;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, cardW, cardH));
+
+    // Latar putih bersih (quiet zone maksimal untuk scan)
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, cardW, cardH),
+      Paint()..color = Colors.white,
+    );
+
+    // Strip merah tipis di bagian paling atas
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, cardW, 10),
+      Paint()..color = GasTechColors.red,
+    );
+
+    // Label Nama Barcode / Kurir
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: ownerLabel,
+        style: const TextStyle(
+          color: Color(0xFF111827),
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      ellipsis: '...',
+    )..layout(maxWidth: cardW - 64);
+    titlePainter.paint(
+      canvas,
+      Offset((cardW - titlePainter.width) / 2, 42),
+    );
+
+    // Subjudul kecil
+    final subPainter = TextPainter(
+      text: const TextSpan(
+        text: 'QRIS PEMBAYARAN • GASTECH KURIR NUNUKAN',
+        style: TextStyle(
+          color: Color(0xFF6B7280),
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+    )..layout(maxWidth: cardW - 48);
+    subPainter.paint(
+      canvas,
+      Offset((cardW - subPainter.width) / 2, 86),
+    );
+
+    // Garis pemisah tipis
+    canvas.drawLine(
+      const Offset(60, 124),
+      const Offset(cardW - 60, 124),
+      Paint()
+        ..color = const Color(0xFFE5E7EB)
+        ..strokeWidth = 1.5,
+    );
+
+    // Gambar kotak barcode QR yang sudah ter-crop presisi
+    canvas.drawImageRect(
+      qrImage,
+      Rect.fromLTWH(0, 0, qrImage.width.toDouble(), qrImage.height.toDouble()),
+      const Rect.fromLTWH(qrLeft, qrTop, qrDrawSize, qrDrawSize),
+      Paint()..filterQuality = FilterQuality.high,
+    );
+
+    final picture = recorder.endRecording();
+    final rendered = await picture.toImage(cardW.toInt(), cardH.toInt());
+    final byteData = await rendered.toByteData(format: ui.ImageByteFormat.png);
+    qrImage.dispose();
+    rendered.dispose();
+    if (byteData == null) return qrPngBytes;
+
+    final decodedCard = img.decodePng(byteData.buffer.asUint8List());
+    if (decodedCard == null) return byteData.buffer.asUint8List();
+    return Uint8List.fromList(img.encodeJpg(decodedCard, quality: 86));
+  }
+
   Future<void> _pickAndUploadQris(ImageSource source) async {
     if (!_isActive) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -206,6 +314,7 @@ class _ProfileTabState extends State<ProfileTab> {
       final upright = img.bakeOrientation(decoded);
       Rect? qrBox;
       var autoCropped = false;
+      var qrisOwnerName = (widget.profile['name'] ?? 'Kurir GasTech').toString().trim();
 
       try {
         final inputImage = InputImage.fromFilePath(picked.path);
@@ -230,6 +339,10 @@ class _ProfileTabState extends State<ProfileTab> {
             return;
           }
           qrBox = qrisBarcode.boundingBox;
+          final merchant = _extractQrisMerchantName((qrisBarcode.rawValue ?? '').trim());
+          if (merchant.isNotEmpty) {
+            qrisOwnerName = merchant;
+          }
         }
       } catch (_) {
         // Fallback jika modul ML Kit belum tersedia di perangkat -> simpan gambar terkompresi
@@ -239,10 +352,9 @@ class _ProfileTabState extends State<ProfileTab> {
       Uint8List finalBytes;
       if (qrBox != null && qrBox.width >= 16 && qrBox.height >= 16) {
         final side = math.max(qrBox.width, qrBox.height);
-        final bleed = side * 0.04;
         final cx = qrBox.left + qrBox.width / 2;
         final cy = qrBox.top + qrBox.height / 2;
-        final half = side / 2 + bleed;
+        final half = side / 2;
 
         final left = (cx - half).floor().clamp(0, upright.width - 1);
         final top = (cy - half).floor().clamp(0, upright.height - 1);
@@ -257,19 +369,14 @@ class _ProfileTabState extends State<ProfileTab> {
           height: bottom - top,
         );
 
-        const outSize = 560;
-        const quietZone = 48;
-        const qrSize = outSize - quietZone * 2;
         final resizedQr = img.copyResize(
           cropped,
-          width: qrSize,
-          height: qrSize,
+          width: 480,
+          height: 480,
           interpolation: img.Interpolation.linear,
         );
-        final canvas = img.Image(width: outSize, height: outSize);
-        img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
-        img.compositeImage(canvas, resizedQr, dstX: quietZone, dstY: quietZone);
-        finalBytes = Uint8List.fromList(img.encodeJpg(canvas, quality: 86));
+        final qrPng = Uint8List.fromList(img.encodePng(resizedQr));
+        finalBytes = await _composeLabeledQrCard(qrPng, qrisOwnerName);
         autoCropped = true;
       } else {
         final resized = upright.width > 600

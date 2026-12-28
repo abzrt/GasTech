@@ -726,7 +726,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           hasCourierQris
             ? `Silakan scan barcode QRIS *${courierName}* di atas, atau bayar tunai langsung ke kurir.`
             : `Silakan scan barcode QRIS *GasTech* di atas, atau bayar tunai langsung ke kurir.`,
-          `🔗 Link Barcode QRIS: ${qrisPublicUrl}`,
         );
       }
 
