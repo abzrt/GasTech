@@ -491,10 +491,19 @@ export default function TrackerPage() {
           source: 'custom' as const,
         };
       });
+      const now = Date.now();
+      setNowMs(now);
       setCouriers(nextCouriers);
       setOrders(nextOrders);
       setCustomPlaces(nextPlaces);
-      const online = nextCouriers.filter((c) => c.isOnline).length;
+      const online = nextCouriers.filter((c) => {
+        const p = getCourierPresence(c, now);
+        return c.isOnline && p.state !== 'LOST';
+      }).length;
+      const lost = nextCouriers.filter((c) => {
+        const p = getCourierPresence(c, now);
+        return c.isOnline && p.state === 'LOST';
+      }).length;
       const active = nextOrders.filter(
         (o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED',
       ).length;
@@ -503,7 +512,9 @@ export default function TrackerPage() {
         minute: '2-digit',
         second: '2-digit',
       });
-      setMsg(`Tracker diperbarui pukul ${time} (${online} kurir online, ${active} order aktif).`);
+      setMsg(
+        `Tracker diperbarui pukul ${time} (${online} kurir online${lost > 0 ? `, ${lost} terputus` : ''}, ${active} order aktif).`,
+      );
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Gagal me-refresh data tracker');
     } finally {
