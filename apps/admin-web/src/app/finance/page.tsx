@@ -98,7 +98,12 @@ export default function FinancePage() {
     const target = couriers.find((c) => c.id === depositCourierId);
     const projectedBalance = (target?.balance ?? 0) + amt;
     try {
-      await recordCourierDeposit(depositCourierId, amt, depositNote);
+      await recordCourierDeposit(
+        depositCourierId,
+        amt,
+        depositNote,
+        settings.courierMinBalance,
+      );
       if (projectedBalance < settings.courierMinBalance) {
         const shortfall = settings.courierMinBalance - projectedBalance;
         setMsg(

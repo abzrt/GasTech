@@ -124,29 +124,52 @@ export async function recordCourierDeposit(
   courierId: string,
   amount: number,
   note?: string,
+  courierMinBalance = -20000,
 ): Promise<void> {
   const cleanAmount = Math.round(amount);
   if (cleanAmount <= 0) throw new Error('Nominal setoran harus lebih dari 0');
+  const minLimit = courierMinBalance > 0 ? -courierMinBalance : courierMinBalance;
 
   const db = getFirebaseDb();
-  await runTransaction(db, async (tx) => {
-    const cRef = doc(db, 'couriers', courierId);
-    const cSnap = await tx.get(cRef);
-    if (!cSnap.exists()) throw new Error('Kurir tidak ditemukan');
+  const runDeposit = async (autoOnline: boolean) => {
+    await runTransaction(db, async (tx) => {
+      const cRef = doc(db, 'couriers', courierId);
+      const cSnap = await tx.get(cRef);
+      if (!cSnap.exists()) throw new Error('Kurir tidak ditemukan');
 
-    const currentBalance = Number(cSnap.data().balance ?? 0);
-    const balanceAfter = currentBalance + cleanAmount;
+      const cData = cSnap.data();
+      const currentBalance = Number(cData.balance ?? 0);
+      const balanceAfter = currentBalance + cleanAmount;
+      const shouldTurnOnline =
+        autoOnline &&
+        cData.status === 'ACTIVE' &&
+        balanceAfter >= minLimit &&
+        cData.isOnline !== true;
 
-    tx.update(cRef, { balance: balanceAfter, updatedAt: serverTimestamp() });
+      tx.update(cRef, {
+        balance: balanceAfter,
+        ...(shouldTurnOnline
+          ? { isOnline: true, lastSeenAt: serverTimestamp() }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
 
-    const ledgerRef = doc(collection(db, 'ledger'));
-    tx.set(ledgerRef, {
-      courierId,
-      type: 'DEPOSIT',
-      amount: cleanAmount,
-      balanceAfter,
-      note: note?.trim() || 'Setoran saldo kurir ke admin',
-      createdAt: serverTimestamp(),
+      const ledgerRef = doc(collection(db, 'ledger'));
+      tx.set(ledgerRef, {
+        courierId,
+        type: 'DEPOSIT',
+        amount: cleanAmount,
+        balanceAfter,
+        note: note?.trim() || 'Setoran saldo kurir ke admin',
+        createdAt: serverTimestamp(),
+      });
     });
-  });
+  };
+
+  try {
+    await runDeposit(true);
+  } catch {
+    // Fallback jika role FINANCE hanya diizinkan update balance & updatedAt
+    await runDeposit(false);
+  }
 }

@@ -1267,7 +1267,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       stream: _settingsStream,
                       builder: (context, sSnap) {
                         final sData = sSnap.data?.data();
-                        final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        final rawMinBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        final minBal = rawMinBal > 0 ? -rawMinBal : rawMinBal;
                         final adminQris = (sData?['qrisImageUrl'] ?? '').toString();
                         return _OrdersTab(
                           uid: widget.uid,
@@ -1297,7 +1298,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       stream: _settingsStream,
                       builder: (context, sSnap) {
                         final sData = sSnap.data?.data();
-                        final minBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        final rawMinBal = ((sData?['courierMinBalance'] ?? -20000) as num).round();
+                        final minBal = rawMinBal > 0 ? -rawMinBal : rawMinBal;
                         return _WalletTab(
                           uid: widget.uid,
                           profile: data,
@@ -2019,12 +2021,41 @@ class _OrdersTab extends StatelessWidget {
                               value: isOnline && !isBalanceBlocked,
                               activeColor: Colors.white,
                               activeTrackColor: Colors.white.withValues(alpha: 0.35),
-                              onChanged: (active && !isBalanceBlocked)
-                                  ? (val) => docRef.update({
-                                        'isOnline': val,
-                                        'lastSeenAt': FieldValue.serverTimestamp(),
-                                      })
-                                  : null,
+                              onChanged: (val) async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                if (!active) {
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Akun kurir sedang nonaktif. Hubungi admin GasTech.'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (val && isBalanceBlocked) {
+                                  final shortfall = courierMinBalance - balance;
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Saldo ${formatRp(balance)} di bawah batas ${formatRp(courierMinBalance)}. Kurang top-up minimal ${formatRp(shortfall)} lagi.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                try {
+                                  await docRef.update({
+                                    'isOnline': val,
+                                    'lastSeenAt': FieldValue.serverTimestamp(),
+                                    'updatedAt': FieldValue.serverTimestamp(),
+                                  });
+                                } catch (e) {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text('Gagal mengubah status online: $e'),
+                                    ),
+                                  );
+                                }
+                              },
                             ),
                           ],
                         ),
