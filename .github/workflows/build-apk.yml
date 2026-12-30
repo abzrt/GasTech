@@ -163,17 +163,16 @@ jobs:
             fi
           fi
 
-          # ProGuard / R8 keep rules agar Google ML Kit & Firebase tidak ter-strip saat minify/shrink APK
+          # ProGuard / R8 keep rules agar Google ML Kit tidak ter-strip saat release APK
           cat <<'PROGUARD' > android/app/proguard-rules.pro
           -keep class com.google.mlkit.** { *; }
           -keep class com.google.android.gms.internal.mlkit_* { *; }
           -keepclassmembers class * {
               @com.google.mlkit.** <methods>;
           }
-          -keep class com.google.firebase.** { *; }
-          -keep class io.flutter.** { *; }
           -dontwarn com.google.mlkit.**
           -dontwarn com.google.android.gms.internal.mlkit_**
+          -dontwarn com.google.android.play.core.**
           PROGUARD
           if [ -f "android/app/build.gradle.kts" ]; then
             python3 - <<'PY'
