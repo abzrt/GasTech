@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   LayoutDashboard,
   Bike,
@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb, isFirebaseConfigured } from '@/lib/firebase';
+import { isCourierTrulyOnline } from '@/lib/places';
 import { playNotificationChime } from '@/lib/sound';
 
 const NAV = [
@@ -53,12 +54,23 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
+  const [unsettledPaymentsCount, setUnsettledPaymentsCount] = useState(0);
+  const [pendingWithdrawalsCount, setPendingWithdrawalsCount] = useState(0);
+  const [overLimitCouriersCount, setOverLimitCouriersCount] = useState(0);
+  const [onlineCouriersCount, setOnlineCouriersCount] = useState(0);
+  const [pendingAppsCount, setPendingAppsCount] = useState(0);
+  const [minBalanceLimit, setMinBalanceLimit] = useState(-20000);
+  const initOrderRef = useRef(false);
   const initPaidRef = useRef(false);
   const initWdRef = useRef(false);
   const initChatRef = useRef(false);
+  const initAppRef = useRef(false);
+  const prevOrderCountRef = useRef(0);
   const prevPaidCountRef = useRef(0);
   const prevWdCountRef = useRef(0);
   const prevChatUnreadRef = useRef(0);
+  const prevAppCountRef = useRef(0);
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
@@ -68,14 +80,39 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setMobileOpen(false);
   }, [pathname]);
 
-  // Notifikasi suara realtime saat kurir menandai SUDAH BAYAR atau ajukan Tarik Saldo
+  // Notifikasi suara & badge realtime untuk semua menu penting Admin/Owner
   useEffect(() => {
     if (!user || !isFirebaseConfigured) return;
     const db = getFirebaseDb();
+    const u0 = onSnapshot(doc(db, 'settings', 'app'), (snap) => {
+      if (snap.exists()) {
+        const raw = Number(snap.data().courierMinBalance ?? -20000);
+        setMinBalanceLimit(raw > 0 ? -raw : raw);
+      }
+    });
+    const uOrders = onSnapshot(
+      query(
+        collection(db, 'orders'),
+        where('status', 'in', ['PENDING_ADMIN', 'SEARCHING', 'WAITING_PAYMENT']),
+      ),
+      (snap) => {
+        const cnt = snap.size;
+        setPendingOrdersCount(cnt);
+        if (initOrderRef.current && cnt > prevOrderCountRef.current && soundOn) {
+          playNotificationChime();
+        }
+        prevOrderCountRef.current = cnt;
+        initOrderRef.current = true;
+      },
+    );
     const u1 = onSnapshot(
       query(collection(db, 'orders'), where('status', '==', 'COMPLETED')),
       (snap) => {
-        const unsettled = snap.docs.filter((d) => !d.data().settled).length;
+        const unsettled = snap.docs.filter((d) => {
+          const dt = d.data();
+          return !dt.settled || dt.payment?.flagged === true;
+        }).length;
+        setUnsettledPaymentsCount(unsettled);
         if (initPaidRef.current && unsettled > prevPaidCountRef.current && soundOn) {
           playNotificationChime();
         }
@@ -87,6 +124,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       query(collection(db, 'withdrawals'), where('status', '==', 'REQUESTED')),
       (snap) => {
         const cnt = snap.size;
+        setPendingWithdrawalsCount(cnt);
         if (initWdRef.current && cnt > prevWdCountRef.current && soundOn) {
           playNotificationChime();
         }
@@ -106,12 +144,67 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       prevChatUnreadRef.current = totalUnread;
       initChatRef.current = true;
     });
+    const uApps = onSnapshot(
+      query(collection(db, 'courierApplications'), where('status', '==', 'PENDING')),
+      (snap) => {
+        const cnt = snap.size;
+        setPendingAppsCount(cnt);
+        if (initAppRef.current && cnt > prevAppCountRef.current && soundOn) {
+          playNotificationChime();
+        }
+        prevAppCountRef.current = cnt;
+        initAppRef.current = true;
+      },
+      () => {},
+    );
     return () => {
+      u0();
+      uOrders();
       u1();
       u2();
       u3();
+      uApps();
     };
   }, [user, soundOn]);
+
+  // Monitor kurir Online & kurir saldo minus melewati batas secara realtime
+  useEffect(() => {
+    if (!user || !isFirebaseConfigured) return;
+    const db = getFirebaseDb();
+    return onSnapshot(collection(db, 'couriers'), (snap) => {
+      let onlineCnt = 0;
+      let overLimitCnt = 0;
+      const nowMs = Date.now();
+      snap.docs.forEach((d) => {
+        const c = d.data() as {
+          status?: string;
+          isOnline?: boolean;
+          lastSeenAt?: { seconds: number } | null;
+          balance?: number;
+        };
+        if (c.status === 'ACTIVE' && isCourierTrulyOnline(c, nowMs)) {
+          onlineCnt++;
+        }
+        if (Number(c.balance ?? 0) < minBalanceLimit) {
+          overLimitCnt++;
+        }
+      });
+      setOnlineCouriersCount(onlineCnt);
+      setOverLimitCouriersCount(overLimitCnt);
+    });
+  }, [user, minBalanceLimit]);
+
+  const financeAlertCount = pendingWithdrawalsCount + overLimitCouriersCount;
+  const totalUrgentAlerts =
+    pendingOrdersCount + financeAlertCount + unreadChatCount + pendingAppsCount;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title =
+      totalUrgentAlerts > 0
+        ? `(${totalUrgentAlerts}) GasTech Admin`
+        : 'GasTech • Admin Kurir Nunukan';
+  }, [totalUrgentAlerts]);
 
   if (loading || !user) {
     return (
@@ -148,6 +241,36 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         {NAV.map((item) => {
           const active = pathname === item.href || pathname.startsWith(item.href + '/');
           const Icon = item.icon;
+
+          let badgeCount = 0;
+          let badgeColor = 'bg-[#d32f2f] text-white';
+          let badgeTitle = '';
+          if (item.href === '/orders' && pendingOrdersCount > 0) {
+            badgeCount = pendingOrdersCount;
+            badgeColor = active ? 'bg-white text-[#d32f2f]' : 'bg-[#d32f2f] text-white';
+            badgeTitle = `${pendingOrdersCount} order menunggu konfirmasi/kurir`;
+          } else if (item.href === '/tracker' && onlineCouriersCount > 0) {
+            badgeCount = onlineCouriersCount;
+            badgeColor = 'bg-emerald-600 text-white';
+            badgeTitle = `${onlineCouriersCount} kurir sedang Online`;
+          } else if (item.href === '/payments' && unsettledPaymentsCount > 0) {
+            badgeCount = unsettledPaymentsCount;
+            badgeColor = 'bg-amber-500 text-white';
+            badgeTitle = `${unsettledPaymentsCount} pembayaran belum dicatat/bermasalah`;
+          } else if (item.href === '/finance' && financeAlertCount > 0) {
+            badgeCount = financeAlertCount;
+            badgeColor = active ? 'bg-white text-[#d32f2f]' : 'bg-[#d32f2f] text-white';
+            badgeTitle = `${pendingWithdrawalsCount} tarik saldo • ${overLimitCouriersCount} kurir lewat batas minus`;
+          } else if (item.href === '/couriers' && pendingAppsCount > 0) {
+            badgeCount = pendingAppsCount;
+            badgeColor = 'bg-sky-500 text-white';
+            badgeTitle = `${pendingAppsCount} pendaftar mitra kurir baru`;
+          } else if (item.href === '/chat' && unreadChatCount > 0) {
+            badgeCount = unreadChatCount;
+            badgeColor = active ? 'bg-white text-[#d32f2f]' : 'bg-[#d32f2f] text-white';
+            badgeTitle = `${unreadChatCount} pesan kurir belum dibaca`;
+          }
+
           return (
             <Link
               key={item.href}
@@ -160,9 +283,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span className="flex-1">{item.label}</span>
-              {item.href === '/chat' && unreadChatCount > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#d32f2f] px-1.5 text-[10px] font-bold text-white ring-1 ring-white/30">
-                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
+              {badgeCount > 0 && (
+                <span
+                  title={badgeTitle}
+                  className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ring-1 ring-white/25 ${badgeColor}`}
+                >
+                  {badgeCount > 99 ? '99+' : badgeCount}
                 </span>
               )}
             </Link>
@@ -236,9 +362,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               else setMobileOpen(true);
             }}
             title="Buka menu"
-            className="rounded-lg border border-zinc-200 p-2 text-[#111111] hover:bg-zinc-100"
+            className="relative rounded-lg border border-zinc-200 p-2 text-[#111111] hover:bg-zinc-100"
           >
             <Menu className="h-5 w-5" />
+            {totalUrgentAlerts > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#d32f2f] px-1 text-[9px] font-bold text-white">
+                {totalUrgentAlerts > 9 ? '9+' : totalUrgentAlerts}
+              </span>
+            )}
           </button>
           <div className="flex items-center gap-2">
             <img src="/logo.jpg" alt="GasTech" className="h-7 w-7 rounded-md object-cover" />
