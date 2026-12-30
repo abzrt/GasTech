@@ -784,8 +784,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             android: {
               priority: 'high',
               notification: {
-                channelId: 'gastech_orders_urgent',
-                sound: 'default',
+                channelId: 'gastech_orders_popup_v2',
+                defaultSound: true,
+                defaultVibrateTimings: true,
                 priority: 'max',
                 visibility: 'public',
               },

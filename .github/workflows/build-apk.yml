@@ -207,6 +207,7 @@ jobs:
               '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
               '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+              '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
               '<uses-permission android:name="android.permission.VIBRATE"/>',
               '<uses-permission android:name="android.permission.CAMERA"/>',
               '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
@@ -233,6 +234,15 @@ jobs:
                   '    </application>'
               )
               text = text.replace("</application>", provider_xml, 1)
+          # Default FCM notification channel (Importance.max -> floating/heads-up popup)
+          if "default_notification_channel_id" not in text:
+              fcm_meta = (
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_channel_id"\n'
+                  '            android:value="gastech_orders_popup_v2" />\n'
+                  '    </application>'
+              )
+              text = text.replace("</application>", fcm_meta, 1)
           manifest_path.write_text(text)
 
           xml_dir = Path("android/app/src/main/res/xml")

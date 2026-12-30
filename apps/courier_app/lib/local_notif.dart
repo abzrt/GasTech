@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class LocalNotifService {
@@ -27,14 +28,15 @@ class LocalNotifService {
     if (androidPlugin != null) {
       await androidPlugin.createNotificationChannel(
         AndroidNotificationChannel(
-          'gastech_orders_urgent',
-          'Orderan Masuk GasTech (Prioritas)',
-          description: 'Notifikasi suara lantang & getar kuat saat ada orderan baru masuk',
+          'gastech_orders_popup_v2',
+          'Orderan Masuk GasTech (Mengambang)',
+          description: 'Notifikasi mengambang (pop-up) suara lantang & getar saat ada orderan baru masuk',
           importance: Importance.max,
           playSound: true,
           enableVibration: true,
+          enableLights: true,
+          ledColor: const Color(0xFFD32F2F),
           vibrationPattern: _urgentVibration,
-          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         ),
       );
       await androidPlugin.createNotificationChannel(
@@ -49,12 +51,14 @@ class LocalNotifService {
       );
       await androidPlugin.createNotificationChannel(
         AndroidNotificationChannel(
-          'gastech_admin_chat_urgent',
+          'gastech_chat_popup_v2',
           'Chat Admin GasTech (Mengambang)',
-          description: 'Notifikasi mengambang (heads-up) saat ada pesan chat baru dari Admin',
+          description: 'Notifikasi mengambang (pop-up) saat ada pesan chat baru dari Admin',
           importance: Importance.max,
           playSound: true,
           enableVibration: true,
+          enableLights: true,
+          ledColor: const Color(0xFFD32F2F),
           vibrationPattern: _chatVibration,
         ),
       );
@@ -75,15 +79,14 @@ class LocalNotifService {
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
-            'gastech_orders_urgent',
-            'Orderan Masuk GasTech (Prioritas)',
-            channelDescription: 'Notifikasi suara lantang & getar kuat saat ada orderan baru masuk',
+            'gastech_orders_popup_v2',
+            'Orderan Masuk GasTech (Mengambang)',
+            channelDescription: 'Notifikasi mengambang (pop-up) suara lantang & getar saat ada orderan baru masuk',
             importance: Importance.max,
             priority: Priority.max,
             playSound: true,
             enableVibration: true,
             vibrationPattern: _urgentVibration,
-            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             visibility: NotificationVisibility.public,
             category: AndroidNotificationCategory.call,
             fullScreenIntent: true,
@@ -135,9 +138,9 @@ class LocalNotifService {
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
-            'gastech_admin_chat_urgent',
+            'gastech_chat_popup_v2',
             'Chat Admin GasTech (Mengambang)',
-            channelDescription: 'Notifikasi mengambang (heads-up) saat ada pesan chat baru dari Admin',
+            channelDescription: 'Notifikasi mengambang (pop-up) saat ada pesan chat baru dari Admin',
             importance: Importance.max,
             priority: Priority.max,
             playSound: true,
