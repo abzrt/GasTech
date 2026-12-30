@@ -587,7 +587,6 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                       onSubmitted: (_) => _sendRelay(text: _msgCtrl.text),
                       decoration: const InputDecoration(
                         hintText: 'Ketik pesan ke pelanggan...',
-                        border: OutlineInputBorder(),
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),

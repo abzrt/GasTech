@@ -3243,7 +3243,6 @@ class _WalletTabState extends State<_WalletTab> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     hintText: 'Contoh: 50000',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -3305,7 +3304,6 @@ class _WalletTabState extends State<_WalletTab> {
                       : (_destType == 'BANK' ? _bankOptions.first : _ewalletOptions.first),
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
                   ),
                   items: (_destType == 'BANK' ? _bankOptions : _ewalletOptions)
                       .map((name) => DropdownMenuItem(value: name, child: Text(name)))
@@ -3327,7 +3325,6 @@ class _WalletTabState extends State<_WalletTab> {
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     hintText: _destType == 'BANK' ? 'Contoh: 1234567890' : 'Contoh: 0812xxxxxxxx',
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -3341,7 +3338,6 @@ class _WalletTabState extends State<_WalletTab> {
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     hintText: 'Sesuai nama di rekening / e-wallet',
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 if (_msg != null) ...[
@@ -3994,7 +3990,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                     DropdownButtonFormField<String>(
                       value: _serviceType,
                       decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                       items: const [
@@ -4026,7 +4021,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                       controller: _pickupCtrl,
                       decoration: const InputDecoration(
                         hintText: 'Masukkan alamat...',
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -4046,7 +4040,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                       controller: _dropoffCtrl,
                       decoration: const InputDecoration(
                         hintText: 'Masukkan alamat tujuan...',
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -4084,7 +4077,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                   controller: _shopItems[i].nameCtrl,
                                   decoration: InputDecoration(
                                     hintText: 'Pesanan ${i + 1} (mis. Nasi Goreng)',
-                                    border: const OutlineInputBorder(),
                                     isDense: true,
                                     contentPadding:
                                         const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
@@ -4101,7 +4093,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                   onChanged: (_) => setState(_recalcShoppingFromItems),
                                   decoration: const InputDecoration(
                                     hintText: 'Qty',
-                                    border: OutlineInputBorder(),
                                     isDense: true,
                                     contentPadding:
                                         EdgeInsets.symmetric(horizontal: 6, vertical: 9),
@@ -4118,7 +4109,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                   onChanged: (_) => setState(_recalcShoppingFromItems),
                                   decoration: const InputDecoration(
                                     hintText: 'Harga Rp',
-                                    border: OutlineInputBorder(),
                                     isDense: true,
                                     contentPadding:
                                         EdgeInsets.symmetric(horizontal: 6, vertical: 9),
@@ -4159,7 +4149,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                 keyboardType: TextInputType.number,
                                 decoration: const InputDecoration(
                                   hintText: '10000',
-                                  border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
                               ),
@@ -4180,7 +4169,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                                   keyboardType: TextInputType.number,
                                   decoration: const InputDecoration(
                                     hintText: '0',
-                                    border: OutlineInputBorder(),
                                     isDense: true,
                                   ),
                                 ),
@@ -4207,7 +4195,6 @@ class _ActiveOrderCardState extends State<ActiveOrderCard> {
                       maxLines: 2,
                       decoration: const InputDecoration(
                         hintText: 'Tulis catatan tambahan...',
-                        border: OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),

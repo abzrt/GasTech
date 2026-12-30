@@ -604,7 +604,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 obscureText: true,
                 decoration: const InputDecoration(
                   hintText: 'Masukkan password lama',
-                  border: OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -617,7 +616,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 obscureText: true,
                 decoration: const InputDecoration(
                   hintText: 'Masukkan password baru',
-                  border: OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -630,7 +628,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 obscureText: true,
                 decoration: const InputDecoration(
                   hintText: 'Ketik ulang password baru',
-                  border: OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -850,7 +847,6 @@ class _ProfileTabState extends State<ProfileTab> {
                   decoration: const InputDecoration(
                     hintText: 'Masukkan nama lengkap',
                     prefixIcon: Icon(Icons.badge_outlined),
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -919,7 +915,6 @@ class _ProfileTabState extends State<ProfileTab> {
                     prefixIcon: Icon(
                       _vehicleType == 'CAR' ? Icons.directions_car : Icons.two_wheeler,
                     ),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -935,7 +930,6 @@ class _ProfileTabState extends State<ProfileTab> {
                   decoration: const InputDecoration(
                     hintText: 'Contoh: KU 1234 AB',
                     prefixIcon: Icon(Icons.pin_outlined),
-                    border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -957,7 +951,6 @@ class _ProfileTabState extends State<ProfileTab> {
                       decoration: const InputDecoration(
                         hintText: 'Pilih wilayah operasional',
                         prefixIcon: Icon(Icons.map_outlined),
-                        border: OutlineInputBorder(),
                       ),
                       items: docs
                           .map((d) => DropdownMenuItem<String>(

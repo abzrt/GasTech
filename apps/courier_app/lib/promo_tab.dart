@@ -261,7 +261,6 @@ class _PromoTabState extends State<PromoTab> {
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             hintText: 'Contoh: Siap jemput cepat, amanah & ramah!',
-            border: OutlineInputBorder(),
             isDense: true,
             counterText: '',
           ),
