@@ -524,9 +524,159 @@ class _HomeScreenState extends State<HomeScreen> {
   String _lastChatText = '';
   OverlayEntry? _chatBannerEntry;
   Timer? _chatBannerTimer;
+  OverlayEntry? _orderBannerEntry;
+  Timer? _orderBannerTimer;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _incomingOrdersSub;
   StreamSubscription<String>? _fcmRefreshSub;
+  StreamSubscription<RemoteMessage>? _fcmFgSub;
   StreamSubscription<RemoteMessage>? _fcmOpenSub;
   VoidCallback? _openAdminChatCallback;
+  bool _courierOnlineAndActive = false;
+  String _courierVehicleType = 'MOTOR';
+
+  void _dismissFloatingOrderBanner() {
+    _orderBannerTimer?.cancel();
+    _orderBannerTimer = null;
+    _orderBannerEntry?.remove();
+    _orderBannerEntry = null;
+  }
+
+  void _goToHomeOrdersTab() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (_tabIndex != 0) {
+      setState(() => _tabIndex = 0);
+    }
+  }
+
+  void _showFloatingOrderBanner(String title, String body) {
+    if (!mounted) return;
+    _dismissFloatingOrderBanner();
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    final entry = OverlayEntry(
+      builder: (ctx) {
+        final topPad = MediaQuery.of(ctx).padding.top + 8;
+        return Positioned(
+          top: topPad,
+          left: 14,
+          right: 14,
+          child: Material(
+            color: Colors.transparent,
+            child: GestureDetector(
+              onTap: () {
+                _dismissFloatingOrderBanner();
+                _goToHomeOrdersTab();
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [GasTechColors.red, Color(0xFFB71C1C)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: GasTechColors.red.withValues(alpha: 0.45),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.delivery_dining_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'Lihat ›',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: GasTechColors.red,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            body,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.white.withValues(alpha: 0.92),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: _dismissFloatingOrderBanner,
+                      borderRadius: BorderRadius.circular(20),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.close, size: 16, color: Colors.white70),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    _orderBannerEntry = entry;
+    overlay.insert(entry);
+    _orderBannerTimer = Timer(const Duration(seconds: 8), _dismissFloatingOrderBanner);
+  }
 
   Future<void> _initFcmPush() async {
     try {
@@ -547,15 +697,37 @@ class _HomeScreenState extends State<HomeScreen> {
           }).catchError((_) {});
         }
       });
+      _fcmFgSub = FirebaseMessaging.onMessage.listen((msg) {
+        if (!mounted) return;
+        final type = msg.data['type']?.toString();
+        if (type == 'new_order') {
+          final title = msg.notification?.title ?? msg.data['title']?.toString() ?? '🛵 Orderan Baru Masuk!';
+          final body = msg.notification?.body ??
+              msg.data['body']?.toString() ??
+              'Segera buka Beranda untuk menerima orderan!';
+          SystemSound.play(SystemSoundType.alert);
+          HapticFeedback.heavyImpact();
+          _showFloatingOrderBanner(title, body);
+        }
+      });
       _fcmOpenSub = FirebaseMessaging.onMessageOpenedApp.listen((msg) {
-        if (msg.data['type'] == 'admin_chat' && mounted) {
+        if (!mounted) return;
+        final type = msg.data['type']?.toString();
+        if (type == 'admin_chat') {
           _openAdminChatCallback?.call();
+        } else if (type == 'new_order') {
+          _goToHomeOrdersTab();
         }
       });
       final initial = await messaging.getInitialMessage();
-      if (initial != null && initial.data['type'] == 'admin_chat' && mounted) {
+      if (initial != null && mounted) {
+        final type = initial.data['type']?.toString();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _openAdminChatCallback?.call();
+          if (type == 'admin_chat') {
+            _openAdminChatCallback?.call();
+          } else if (type == 'new_order') {
+            _goToHomeOrdersTab();
+          }
         });
       }
     } catch (_) {}
@@ -721,6 +893,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadReadBroadcasts();
     _initDeviceHealthMonitors();
     _initFcmPush();
+    // Listener global order masuk agar notif mengambang muncul di tab mana saja
+    _incomingOrdersSub = _incomingOrdersStream.listen((snap) {
+      if (!mounted || !_courierOnlineAndActive) return;
+      final matching = snap.docs.where((d) {
+        final veh = (d.data()['vehicleType'] ?? 'MOTOR').toString();
+        return veh == _courierVehicleType;
+      }).toList();
+      if (matching.isEmpty) return;
+      _triggerIncomingAlert(matching.map((d) => d.id).toList());
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestAllEssentialPermissions();
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
@@ -902,8 +1084,11 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _dismissFloatingChatBanner();
+    _dismissFloatingOrderBanner();
     LocalNotifService.onTapPayload = null;
+    _incomingOrdersSub?.cancel();
     _fcmRefreshSub?.cancel();
+    _fcmFgSub?.cancel();
     _fcmOpenSub?.cancel();
     _gpsSub?.cancel();
     _gpsServiceSub?.cancel();
@@ -1016,13 +1201,18 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_alertedOrderIds.add(id)) newestId ??= id;
     }
     if (newestId != null) {
+      final body =
+          'Ada ${incomingIds.length} orderan menunggu kurir. Ketuk untuk segera terima order!';
       SystemSound.play(SystemSoundType.alert);
       HapticFeedback.heavyImpact();
       LocalNotifService.showOrderAlert(
         orderCode: newestId,
         title: '🛵 Orderan Baru Masuk!',
-        body: 'Ada ${incomingIds.length} orderan menunggu kurir. Segera buka GasTech Kurir untuk terima order!',
+        body: body,
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showFloatingOrderBanner('🛵 Orderan Baru Masuk!', body);
+      });
     }
   }
 
@@ -1093,8 +1283,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 _openAdminChatCallback = openAdminChat;
                 LocalNotifService.onTapPayload = (payload) {
-                  if (payload == 'admin_chat' && mounted) {
+                  if (!mounted) return;
+                  if (payload == 'admin_chat') {
                     openAdminChat();
+                  } else if (payload == 'new_order') {
+                    _goToHomeOrdersTab();
                   }
                 };
 
@@ -1128,6 +1321,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 } else {
                   final isOnline = data['isOnline'] == true && data['status'] == 'ACTIVE';
+                  _courierOnlineAndActive = isOnline;
+                  _courierVehicleType = (data['vehicleType'] ?? 'MOTOR').toString();
                   if (isOnline) {
                     _startGpsStream(docRef);
                   } else {

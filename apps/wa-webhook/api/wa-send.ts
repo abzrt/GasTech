@@ -367,6 +367,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     action?: string;
     orderId?: string;
     courierId?: string;
+    vehicleType?: string;
+    orderCode?: string;
     title?: string;
     to?: string;
     message?: string;
@@ -417,6 +419,84 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ok: false,
         pushed: false,
         error: err instanceof Error ? err.message : 'Gagal kirim FCM push',
+      });
+    }
+  }
+
+  // Mode khusus: Push Notification FCM Mengambang (Heads-Up) ke Kurir saat Order Baru / Ditugaskan dari Web Admin
+  if (body.action === 'push-order-alert') {
+    if (caller.role !== 'ADMIN') {
+      return res.status(403).json({ ok: false, error: 'Hanya Admin yang boleh mengirim push order.' });
+    }
+    try {
+      const { db } = initFirebase();
+      const title = String(body.title ?? '🛵 Orderan Baru Masuk!').trim();
+      const msgBody = String(
+        body.message ?? 'Segera buka GasTech Kurir untuk menerima orderan baru!',
+      ).trim();
+      const orderCode = String(body.orderCode ?? '').trim();
+
+      const tokens: string[] = [];
+      if (body.courierId) {
+        const cSnap = await db.collection('couriers').doc(String(body.courierId)).get();
+        const t = String(cSnap.data()?.fcmToken ?? '').trim();
+        if (t.length > 20) tokens.push(t);
+      } else {
+        const [onlineSnap, busySnap] = await Promise.all([
+          db
+            .collection('couriers')
+            .where('status', '==', 'ACTIVE')
+            .where('isOnline', '==', true)
+            .get(),
+          db
+            .collection('orders')
+            .where('status', 'in', ['ACCEPTED', 'AT_PICKUP', 'ON_TRIP', 'ARRIVED'])
+            .get(),
+        ]);
+        const busyIds = new Set(
+          busySnap.docs
+            .map((d) => String(d.data()?.courierId ?? '').trim())
+            .filter(Boolean),
+        );
+        const targetVeh = String(body.vehicleType ?? '').trim();
+        for (const d of onlineSnap.docs) {
+          if (busyIds.has(d.id)) continue;
+          const cd = d.data();
+          if (targetVeh && String(cd?.vehicleType ?? 'MOTOR') !== targetVeh) continue;
+          const t = String(cd?.fcmToken ?? '').trim();
+          if (t.length > 20) tokens.push(t);
+        }
+      }
+
+      if (tokens.length === 0) {
+        return res.status(200).json({ ok: true, pushed: 0 });
+      }
+
+      const result = await getMessaging().sendEachForMulticast({
+        tokens,
+        notification: { title, body: msgBody },
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'gastech_orders_urgent',
+            sound: 'default',
+            priority: 'max',
+            visibility: 'public',
+          },
+        },
+        data: {
+          type: 'new_order',
+          orderCode,
+          title,
+          body: msgBody,
+        },
+      });
+      return res.status(200).json({ ok: true, pushed: result.successCount });
+    } catch (err) {
+      return res.status(200).json({
+        ok: false,
+        pushed: 0,
+        error: err instanceof Error ? err.message : 'Gagal kirim FCM push order',
       });
     }
   }

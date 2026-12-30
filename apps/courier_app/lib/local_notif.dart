@@ -86,9 +86,12 @@ class LocalNotifService {
             audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             visibility: NotificationVisibility.public,
             category: AndroidNotificationCategory.call,
+            fullScreenIntent: true,
             ticker: 'Orderan baru masuk GasTech!',
+            styleInformation: BigTextStyleInformation(body),
           ),
         ),
+        payload: 'new_order',
       );
     } catch (_) {}
   }

@@ -306,6 +306,35 @@ export default function OrdersPage() {
         courierName: selectedCourier?.name ?? null,
       });
 
+      // Kirim FCM Push Notification mengambang ke HP kurir (non-blocking)
+      void getFirebaseAuth()
+        .currentUser?.getIdToken()
+        .then((idToken) => {
+          if (!idToken) return;
+          const base =
+            (settings.waGatewayUrl || 'https://gastech-wa-webhook.vercel.app')
+              .trim()
+              .replace(/\/+$/, '');
+          return fetch(`${base}/api/wa-send`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              action: 'push-order-alert',
+              courierId: selectedCourier?.id || undefined,
+              vehicleType,
+              orderCode: code,
+              title: selectedCourier
+                ? `🛵 Orderan Ditugaskan (${code})`
+                : `🛵 Orderan Baru Masuk (${code})`,
+              message: `${SERVICE_LABEL[serviceType]} • Pelanggan: ${customerName.trim() || wa}`,
+            }),
+          });
+        })
+        .catch(() => {});
+
       setShowForm(false);
       setCustomerWa('');
       setCustomerName('');
@@ -370,6 +399,32 @@ export default function OrdersPage() {
       areaName: order.areaName,
       courierName: c?.name ?? null,
     });
+    if (c?.id) {
+      void getFirebaseAuth()
+        .currentUser?.getIdToken()
+        .then((idToken) => {
+          if (!idToken) return;
+          const base =
+            (settings.waGatewayUrl || 'https://gastech-wa-webhook.vercel.app')
+              .trim()
+              .replace(/\/+$/, '');
+          return fetch(`${base}/api/wa-send`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              action: 'push-order-alert',
+              courierId: c.id,
+              orderCode: order.code,
+              title: `🛵 Orderan Ditugaskan (${order.code})`,
+              message: `${SERVICE_LABEL[order.serviceType]} • Pelanggan: ${order.customerName}`,
+            }),
+          });
+        })
+        .catch(() => {});
+    }
   }
 
   async function confirmUpfrontQris(order: OrderDoc) {
