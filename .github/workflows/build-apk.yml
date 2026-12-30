@@ -183,7 +183,7 @@ jobs:
           if "proguard-rules.pro" not in t:
               t = t.replace(
                   'signingConfig = signingConfigs.getByName("release")',
-                  'signingConfig = signingConfigs.getByName("release")\n            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                  'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
                   1,
               )
           p.write_text(t)
