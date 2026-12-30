@@ -5,12 +5,22 @@ class LocalNotifService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
   static final Int64List _urgentVibration = Int64List.fromList([0, 600, 250, 600, 250, 800]);
+  static final Int64List _chatVibration = Int64List.fromList([0, 280, 140, 280]);
+  static void Function(String payload)? onTapPayload;
 
   static Future<void> init() async {
     if (_initialized) return;
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const settings = InitializationSettings(android: androidInit);
-    await _plugin.initialize(settings);
+    await _plugin.initialize(
+      settings,
+      onDidReceiveNotificationResponse: (resp) {
+        final payload = resp.payload;
+        if (payload != null && payload.isNotEmpty) {
+          onTapPayload?.call(payload);
+        }
+      },
+    );
 
     final androidPlugin =
         _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
@@ -35,6 +45,17 @@ class LocalNotifService {
           importance: Importance.high,
           playSound: true,
           enableVibration: true,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        AndroidNotificationChannel(
+          'gastech_admin_chat_urgent',
+          'Chat Admin GasTech (Mengambang)',
+          description: 'Notifikasi mengambang (heads-up) saat ada pesan chat baru dari Admin',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+          vibrationPattern: _chatVibration,
         ),
       );
     }
@@ -109,18 +130,23 @@ class LocalNotifService {
         99001,
         title,
         body,
-        const NotificationDetails(
+        NotificationDetails(
           android: AndroidNotificationDetails(
-            'gastech_broadcasts',
-            'Pemberitahuan Admin GasTech',
-            channelDescription: 'Pesan chat realtime dari admin GasTech',
+            'gastech_admin_chat_urgent',
+            'Chat Admin GasTech (Mengambang)',
+            channelDescription: 'Notifikasi mengambang (heads-up) saat ada pesan chat baru dari Admin',
             importance: Importance.max,
             priority: Priority.max,
             playSound: true,
             enableVibration: true,
+            vibrationPattern: _chatVibration,
             visibility: NotificationVisibility.public,
+            category: AndroidNotificationCategory.message,
+            ticker: 'Pesan baru dari Admin GasTech',
+            styleInformation: BigTextStyleInformation(body),
           ),
         ),
+        payload: 'admin_chat',
       );
     } catch (_) {}
   }

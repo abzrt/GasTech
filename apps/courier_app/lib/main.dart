@@ -641,6 +641,139 @@ class _HomeScreenState extends State<HomeScreen> {
   Set<String> _readBroadcastIds = {};
   int _lastChatUnread = 0;
   String _lastChatText = '';
+  OverlayEntry? _chatBannerEntry;
+  Timer? _chatBannerTimer;
+
+  void _dismissFloatingChatBanner() {
+    _chatBannerTimer?.cancel();
+    _chatBannerTimer = null;
+    _chatBannerEntry?.remove();
+    _chatBannerEntry = null;
+  }
+
+  void _showFloatingAdminChatBanner(String message, VoidCallback onOpenChat) {
+    if (!mounted) return;
+    _dismissFloatingChatBanner();
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    final entry = OverlayEntry(
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final topPad = MediaQuery.of(ctx).padding.top + 8;
+        return Positioned(
+          top: topPad,
+          left: 14,
+          right: 14,
+          child: Material(
+            color: Colors.transparent,
+            child: GestureDetector(
+              onTap: () {
+                _dismissFloatingChatBanner();
+                onOpenChat();
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1F2430) : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: GasTechColors.red.withValues(alpha: 0.45),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.24),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: GasTechColors.red.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.support_agent_rounded,
+                        color: GasTechColors.red,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Pesan Baru dari Admin GasTech',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                'Balas ›',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: GasTechColors.red,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            message.isNotEmpty
+                                ? message
+                                : 'Ketuk untuk membuka & membalas chat admin.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: _dismissFloatingChatBanner,
+                      borderRadius: BorderRadius.circular(20),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close,
+                          size: 16,
+                          color: isDark ? Colors.white54 : Colors.black45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    _chatBannerEntry = entry;
+    overlay.insert(entry);
+    _chatBannerTimer = Timer(const Duration(seconds: 6), _dismissFloatingChatBanner);
+  }
 
   @override
   void initState() {
@@ -850,6 +983,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _dismissFloatingChatBanner();
+    LocalNotifService.onTapPayload = null;
     _gpsSub?.cancel();
     _gpsServiceSub?.cancel();
     _netTimer?.cancel();
@@ -1024,6 +1159,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 final lastMsg = (chatData?['lastMessage'] ?? '').toString();
                 final lastRole = (chatData?['lastSenderRole'] ?? '').toString();
 
+                void openAdminChat() {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CourierChatScreen(
+                        uid: widget.uid,
+                        courierName: (data?['name'] ?? 'Kurir').toString(),
+                        courierPhotoUrl: data?['photoUrl']?.toString(),
+                      ),
+                    ),
+                  );
+                }
+
+                LocalNotifService.onTapPayload = (payload) {
+                  if (payload == 'admin_chat' && mounted) {
+                    openAdminChat();
+                  }
+                };
+
                 if (chatUnread > 0 &&
                     lastRole == 'ADMIN' &&
                     (chatUnread > _lastChatUnread || lastMsg != _lastChatText)) {
@@ -1035,20 +1188,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     title: '💬 Pesan Baru dari Admin GasTech',
                     body: lastMsg.isNotEmpty ? lastMsg : 'Buka aplikasi untuk membalas pesan admin.',
                   );
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _showFloatingAdminChatBanner(lastMsg, openAdminChat);
+                  });
                 } else if (chatUnread == 0) {
                   _lastChatUnread = 0;
-                }
-
-                void openAdminChat() {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => CourierChatScreen(
-                        uid: widget.uid,
-                        courierName: (data?['name'] ?? 'Kurir').toString(),
-                        courierPhotoUrl: data?['photoUrl']?.toString(),
-                      ),
-                    ),
-                  );
                 }
 
                 Widget bodyWidget;
