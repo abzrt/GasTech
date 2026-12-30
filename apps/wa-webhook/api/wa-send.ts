@@ -402,6 +402,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           priority: 'high',
           notification: {
             channelId: 'gastech_chat_sound_v3',
+            icon: 'ic_stat_gastech',
+            color: '#D32F2F',
             sound: 'gastech_notif',
             defaultVibrateTimings: true,
             priority: 'max',
@@ -480,6 +482,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           priority: 'high',
           notification: {
             channelId: 'gastech_orders_sound_v3',
+            icon: 'ic_stat_gastech',
+            color: '#D32F2F',
             sound: 'gastech_notif',
             defaultVibrateTimings: true,
             priority: 'max',

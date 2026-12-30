@@ -11,7 +11,7 @@ class LocalNotifService {
 
   static Future<void> init() async {
     if (_initialized) return;
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('ic_stat_gastech');
     const settings = InitializationSettings(android: androidInit);
     await _plugin.initialize(
       settings,
@@ -86,6 +86,9 @@ class LocalNotifService {
             channelDescription: 'Notifikasi mengambang dengan bunyi chime & getar saat ada orderan baru masuk',
             importance: Importance.max,
             priority: Priority.max,
+            icon: 'ic_stat_gastech',
+            color: const Color(0xFFD32F2F),
+            largeIcon: const DrawableResourceAndroidBitmap('ic_notif_logo'),
             playSound: true,
             sound: const RawResourceAndroidNotificationSound('gastech_notif'),
             enableVibration: true,
@@ -120,6 +123,9 @@ class LocalNotifService {
             channelDescription: 'Info, promo, dan pengumuman penting dari admin GasTech',
             importance: Importance.high,
             priority: Priority.high,
+            icon: 'ic_stat_gastech',
+            color: Color(0xFFD32F2F),
+            largeIcon: DrawableResourceAndroidBitmap('ic_notif_logo'),
             playSound: true,
             enableVibration: true,
             visibility: NotificationVisibility.public,
@@ -146,6 +152,9 @@ class LocalNotifService {
             channelDescription: 'Notifikasi mengambang dengan bunyi chime saat ada pesan chat baru dari Admin',
             importance: Importance.max,
             priority: Priority.max,
+            icon: 'ic_stat_gastech',
+            color: const Color(0xFFD32F2F),
+            largeIcon: const DrawableResourceAndroidBitmap('ic_notif_logo'),
             playSound: true,
             sound: const RawResourceAndroidNotificationSound('gastech_notif'),
             enableVibration: true,

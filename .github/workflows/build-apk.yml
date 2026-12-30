@@ -234,27 +234,47 @@ jobs:
                   '    </application>'
               )
               text = text.replace("</application>", provider_xml, 1)
-          # Default FCM notification channel (Importance.max + custom chime sound)
+          # Default FCM notification channel, icon & color (status bar GasTech logo + crimson tint)
           if "default_notification_channel_id" not in text:
               fcm_meta = (
                   '        <meta-data\n'
                   '            android:name="com.google.firebase.messaging.default_notification_channel_id"\n'
                   '            android:value="gastech_orders_sound_v3" />\n'
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_icon"\n'
+                  '            android:resource="@drawable/ic_stat_gastech" />\n'
+                  '        <meta-data\n'
+                  '            android:name="com.google.firebase.messaging.default_notification_color"\n'
+                  '            android:resource="@color/gastech_notif_color" />\n'
                   '    </application>'
               )
               text = text.replace("</application>", fcm_meta, 1)
           manifest_path.write_text(text)
 
-          # Salin suara chime notifikasi kustom ke res/raw/gastech_notif.wav
+          # Salin suara chime kustom & ikon notifikasi status bar GasTech
+          import shutil
           raw_dir = Path("android/app/src/main/res/raw")
           raw_dir.mkdir(parents=True, exist_ok=True)
-          import shutil
           if Path("assets/gastech_notif.wav").exists():
               shutil.copy("assets/gastech_notif.wav", raw_dir / "gastech_notif.wav")
+          drawable_dir = Path("android/app/src/main/res/drawable")
+          drawable_dir.mkdir(parents=True, exist_ok=True)
+          if Path("assets/ic_stat_gastech.png").exists():
+              shutil.copy("assets/ic_stat_gastech.png", drawable_dir / "ic_stat_gastech.png")
+          if Path("assets/logo.jpg").exists():
+              shutil.copy("assets/logo.jpg", drawable_dir / "ic_notif_logo.jpg")
+          values_dir = Path("android/app/src/main/res/values")
+          values_dir.mkdir(parents=True, exist_ok=True)
+          (values_dir / "gastech_colors.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="gastech_notif_color">#D32F2F</color>\n'
+              '</resources>\n'
+          )
           (raw_dir / "keep.xml").write_text(
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources xmlns:tools="http://schemas.android.com/tools"\n'
-              '    tools:keep="@raw/gastech_notif" />\n'
+              '    tools:keep="@raw/gastech_notif,@drawable/ic_stat_gastech,@drawable/ic_notif_logo" />\n'
           )
 
           xml_dir = Path("android/app/src/main/res/xml")
