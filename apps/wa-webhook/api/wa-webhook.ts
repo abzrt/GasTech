@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 
 function getDb() {
   if (getApps().length === 0) {
@@ -660,10 +661,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .map((d) => String(d.data()?.courierId ?? '').trim())
         .filter((id) => id.length > 0),
     );
-    const onlineCount = onlineCouriersSnap.docs.filter((d) => {
+    const idleMatchingCouriers = onlineCouriersSnap.docs.filter((d) => {
       const veh = String(d.data()?.vehicleType ?? 'MOTOR');
       return veh === selectedService.vehicleType && !busyCourierIds.has(d.id);
-    }).length;
+    });
+    const onlineCount = idleMatchingCouriers.length;
 
     // Ambil pengaturan tarif & wilayah default
     const fare = Number(settingsSnap.data()?.tariffMotorCity ?? 10000);
@@ -765,6 +767,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         { merge: true },
       )
       .catch(() => {});
+
+    // Kirim FCM Push Notification mengambang ke semua kurir online & idle agar langsung bunyi di Home Screen
+    if (!isCharter) {
+      const fcmTokens = idleMatchingCouriers
+        .map((d) => String(d.data()?.fcmToken ?? '').trim())
+        .filter((t) => t.length > 20);
+      if (fcmTokens.length > 0) {
+        await getMessaging()
+          .sendEachForMulticast({
+            tokens: fcmTokens,
+            notification: {
+              title: `🛵 Orderan Baru Masuk (${code})`,
+              body: `${selectedService.label} • Pelanggan: ${customerName}`,
+            },
+            android: {
+              priority: 'high',
+              notification: {
+                channelId: 'gastech_orders_urgent',
+                sound: 'default',
+                priority: 'max',
+                visibility: 'public',
+              },
+            },
+            data: {
+              type: 'new_order',
+              orderCode: code,
+            },
+          })
+          .catch(() => {});
+      }
+    }
 
     const replyText = isCharter
       ? `Baik Kak, permintaan *${selectedService.label}* (Kode: *${code}*) sudah kami terima! ✅\n\nAdmin GasTech akan segera menghubungi Kakak lewat WhatsApp untuk mencocokkan jadwal antar-jemput, lama carteran (harian/mingguan/bulanan), kendaraan (Motor/Mobil), serta tarif kesepakatan ya Kak. 🙏\n\n📍 Pantau status pesanan:\nhttps://gastech.my.id/track?code=${code}`

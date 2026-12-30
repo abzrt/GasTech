@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 
 function initFirebase() {
   if (getApps().length === 0) {
@@ -365,6 +366,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const body = (req.body ?? {}) as {
     action?: string;
     orderId?: string;
+    courierId?: string;
+    title?: string;
     to?: string;
     message?: string;
     delay?: string;
@@ -372,6 +375,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     imageBase64?: string;
     locationUrl?: string;
   };
+
+  // Mode khusus: Push Notification FCM Mengambang (Heads-Up) ke HP Kurir saat Admin kirim Chat
+  if (body.action === 'push-courier-chat' && body.courierId) {
+    if (caller.role !== 'ADMIN') {
+      return res.status(403).json({ ok: false, error: 'Hanya Admin yang boleh mengirim push chat.' });
+    }
+    try {
+      const { db } = initFirebase();
+      const cSnap = await db.collection('couriers').doc(String(body.courierId)).get();
+      const fcmToken = String(cSnap.data()?.fcmToken ?? '').trim();
+      if (!fcmToken) {
+        return res.status(200).json({ ok: true, pushed: false, reason: 'Kurir belum memiliki fcmToken.' });
+      }
+      const title = String(body.title ?? '💬 Pesan Baru dari Admin GasTech').trim();
+      const msgBody = String(body.message ?? 'Buka aplikasi untuk membalas pesan admin.').trim();
+      await getMessaging().send({
+        token: fcmToken,
+        notification: {
+          title,
+          body: msgBody,
+        },
+        android: {
+          priority: 'high',
+          notification: {
+            channelId: 'gastech_admin_chat_urgent',
+            sound: 'default',
+            priority: 'max',
+            visibility: 'public',
+          },
+        },
+        data: {
+          type: 'admin_chat',
+          title,
+          body: msgBody,
+        },
+      });
+      return res.status(200).json({ ok: true, pushed: true });
+    } catch (err) {
+      return res.status(200).json({
+        ok: false,
+        pushed: false,
+        error: err instanceof Error ? err.message : 'Gagal kirim FCM push',
+      });
+    }
+  }
 
   // Mode khusus 0: Chat Relay (Kurir / Admin kirim pesan/foto/lokasi dari APK/Web -> diteruskan via Bot Resmi ke WA Customer)
   if (body.action === 'order-chat' && body.orderId) {

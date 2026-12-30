@@ -19,7 +19,7 @@ import {
 import { MessageSquare, Search, Send, Trash2 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { useAuth } from '@/lib/auth';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase';
 import { isCourierTrulyOnline } from '@/lib/places';
 
 interface CourierLite {
@@ -213,6 +213,27 @@ export default function CourierChatPage() {
       );
 
       setText('');
+
+      // Kirim FCM Push Notification mengambang ke HP kurir (non-blocking)
+      void getFirebaseAuth()
+        .currentUser?.getIdToken()
+        .then((idToken) => {
+          if (!idToken) return;
+          return fetch('https://gastech-wa-webhook.vercel.app/api/wa-send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              action: 'push-courier-chat',
+              courierId: cid,
+              title: '💬 Pesan Baru dari Admin GasTech',
+              message: body,
+            }),
+          });
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengirim pesan');
     } finally {

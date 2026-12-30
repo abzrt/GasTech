@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,9 +27,17 @@ import 'updater.dart';
 
 final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier(ThemeMode.light);
 
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
   await LocalNotifService.init();
   final prefs = await SharedPreferences.getInstance();
   if (prefs.getBool('dark_mode') == true) {
@@ -643,6 +652,42 @@ class _HomeScreenState extends State<HomeScreen> {
   String _lastChatText = '';
   OverlayEntry? _chatBannerEntry;
   Timer? _chatBannerTimer;
+  StreamSubscription<String>? _fcmRefreshSub;
+  StreamSubscription<RemoteMessage>? _fcmOpenSub;
+  VoidCallback? _openAdminChatCallback;
+
+  Future<void> _initFcmPush() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final token = await messaging.getToken();
+      if (token != null && token.isNotEmpty) {
+        await _docRef.update({
+          'fcmToken': token,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }).catchError((_) {});
+      }
+      _fcmRefreshSub = messaging.onTokenRefresh.listen((nextToken) {
+        if (nextToken.isNotEmpty) {
+          _docRef.update({
+            'fcmToken': nextToken,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }).catchError((_) {});
+        }
+      });
+      _fcmOpenSub = FirebaseMessaging.onMessageOpenedApp.listen((msg) {
+        if (msg.data['type'] == 'admin_chat' && mounted) {
+          _openAdminChatCallback?.call();
+        }
+      });
+      final initial = await messaging.getInitialMessage();
+      if (initial != null && initial.data['type'] == 'admin_chat' && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _openAdminChatCallback?.call();
+        });
+      }
+    } catch (_) {}
+  }
 
   void _dismissFloatingChatBanner() {
     _chatBannerTimer?.cancel();
@@ -803,6 +848,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _settingsStream = FirebaseFirestore.instance.collection('settings').doc('app').snapshots();
     _loadReadBroadcasts();
     _initDeviceHealthMonitors();
+    _initFcmPush();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       requestAllEssentialPermissions();
       AppUpdater.checkAndPrompt(context, silentIfLatest: true);
@@ -985,6 +1031,8 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _dismissFloatingChatBanner();
     LocalNotifService.onTapPayload = null;
+    _fcmRefreshSub?.cancel();
+    _fcmOpenSub?.cancel();
     _gpsSub?.cancel();
     _gpsServiceSub?.cancel();
     _netTimer?.cancel();
@@ -1171,6 +1219,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 }
 
+                _openAdminChatCallback = openAdminChat;
                 LocalNotifService.onTapPayload = (payload) {
                   if (payload == 'admin_chat' && mounted) {
                     openAdminChat();
