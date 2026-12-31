@@ -31,6 +31,32 @@ final ValueNotifier<ThemeMode> themeModeNotifier = ValueNotifier(ThemeMode.light
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
+    if (message.data['type'] == 'gps_ping') {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+      } catch (_) {
+        pos = await Geolocator.getLastKnownPosition();
+      }
+      if (pos != null) {
+        await FirebaseFirestore.instance.collection('couriers').doc(user.uid).update({
+          'lastLat': pos.latitude,
+          'lastLng': pos.longitude,
+          'lastSeenAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }
   } catch (_) {}
 }
 
@@ -708,6 +734,8 @@ class _HomeScreenState extends State<HomeScreen> {
           SystemSound.play(SystemSoundType.alert);
           HapticFeedback.heavyImpact();
           _showFloatingOrderBanner(title, body);
+        } else if (type == 'gps_ping' && _courierOnlineAndActive) {
+          unawaited(_pushSingleGpsUpdate(_docRef));
         }
       });
       _fcmOpenSub = FirebaseMessaging.onMessageOpenedApp.listen((msg) {
@@ -1108,8 +1136,9 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _startGpsStream(DocumentReference<Map<String, dynamic>> docRef) async {
-    if (_gpsSub != null) return;
+  bool _gpsSyncedForOnline = false;
+
+  Future<void> _pushSingleGpsUpdate(DocumentReference<Map<String, dynamic>> docRef) async {
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
       if (!enabled) return;
@@ -1119,76 +1148,35 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
 
-      final current = await Geolocator.getCurrentPosition();
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 8),
+          ),
+        );
+      } catch (_) {
+        pos = await Geolocator.getLastKnownPosition();
+      }
+      if (pos == null) return;
       await docRef.update({
-        'lastLat': current.latitude,
-        'lastLng': current.longitude,
+        'lastLat': pos.latitude,
+        'lastLng': pos.longitude,
         'lastSeenAt': FieldValue.serverTimestamp(),
-      });
-
-      // Heartbeat 30 detik agar lastSeenAt tetap segar meski kurir sedang diam/parkir
-      _heartbeatTimer?.cancel();
-      _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
-        if (!_gpsEnabled) return;
-        try {
-          await docRef.update({'lastSeenAt': FieldValue.serverTimestamp()});
-        } catch (_) {}
-      });
-
-      final LocationSettings locationSettings = defaultTargetPlatform == TargetPlatform.android
-          ? AndroidSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 5,
-              intervalDuration: const Duration(seconds: 4),
-              foregroundNotificationConfig: const ForegroundNotificationConfig(
-                notificationTitle: 'GasTech Kurir Aktif',
-                notificationText: 'GPS & pencarian order berjalan di latar belakang',
-                enableWakeLock: true,
-              ),
-            )
-          : const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 5,
-            );
-
-      _gpsSub = Geolocator.getPositionStream(
-        locationSettings: locationSettings,
-      ).listen((pos) async {
-        await docRef.update({
-          'lastLat': pos.latitude,
-          'lastLng': pos.longitude,
-          'lastSeenAt': FieldValue.serverTimestamp(),
-        });
-        // Mirror posisi kurir ke publicTracking untuk order yang sedang aktif
-        try {
-          final activeSnap = await FirebaseFirestore.instance
-              .collection('orders')
-              .where('courierId', isEqualTo: widget.uid)
-              .orderBy('createdAt', descending: true)
-              .limit(3)
-              .get();
-          for (final d in activeSnap.docs) {
-            final o = d.data();
-            final st = (o['status'] ?? '').toString();
-            if (st != 'COMPLETED' && st != 'CANCELLED') {
-              await syncPublicTracking(
-                code: (o['code'] ?? '').toString(),
-                status: st,
-                serviceType: (o['serviceType'] ?? 'RIDE').toString(),
-                areaName: (o['areaName'] ?? 'Pulau Nunukan').toString(),
-                courierName: o['courierName']?.toString(),
-                courierLat: pos.latitude,
-                courierLng: pos.longitude,
-              );
-              break;
-            }
-          }
-        } catch (_) {}
       });
     } catch (_) {}
   }
 
+  Future<void> _startGpsStream(DocumentReference<Map<String, dynamic>> docRef) async {
+    // Mode Hemat Kuota: kirim GPS 1x saat mulai ONLINE + on-demand saat Admin klik Refresh Tracker
+    if (_gpsSyncedForOnline) return;
+    _gpsSyncedForOnline = true;
+    await _pushSingleGpsUpdate(docRef);
+  }
+
   void _stopGpsStream() {
+    _gpsSyncedForOnline = false;
     _gpsSub?.cancel();
     _gpsSub = null;
     _heartbeatTimer?.cancel();

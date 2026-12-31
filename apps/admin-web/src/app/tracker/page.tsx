@@ -30,7 +30,7 @@ import {
   type PlaceCategory,
   type TrackerCourier,
 } from '@/lib/places';
-import { getFirebaseDb } from '@/lib/firebase';
+import { getFirebaseAuth, getFirebaseDb } from '@/lib/firebase';
 import { parseLocation } from '@/lib/geo';
 import { STATUS_LABEL, type OrderDoc } from '@/lib/orders';
 
@@ -242,6 +242,32 @@ export default function TrackerPage() {
   async function onRefreshTracker() {
     setRefreshing(true);
     try {
+      // 1. Kirim ping GPS on-demand (silent FCM) ke semua kurir online agar melaporkan posisi terkini
+      let pingedCount = 0;
+      try {
+        const idToken = await getFirebaseAuth().currentUser?.getIdToken();
+        if (idToken) {
+          const resp = await fetch('https://gastech-wa-webhook.vercel.app/api/wa-send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ action: 'ping-couriers-gps' }),
+          });
+          if (resp.ok) {
+            const j = (await resp.json()) as { pinged?: number };
+            pingedCount = Number(j.pinged ?? 0);
+          }
+        }
+      } catch {
+        // Tetap lanjut refresh data Firestore meski ping gagal
+      }
+
+      if (pingedCount > 0) {
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+
       const db = getFirebaseDb();
       const [cSnap, oSnap, pSnap] = await Promise.all([
         getDocs(collection(db, 'couriers')),
@@ -273,14 +299,7 @@ export default function TrackerPage() {
       setCouriers(nextCouriers);
       setOrders(nextOrders);
       setCustomPlaces(nextPlaces);
-      const online = nextCouriers.filter((c) => {
-        const p = getCourierPresence(c, now);
-        return c.isOnline && p.state !== 'LOST';
-      }).length;
-      const lost = nextCouriers.filter((c) => {
-        const p = getCourierPresence(c, now);
-        return c.isOnline && p.state === 'LOST';
-      }).length;
+      const online = nextCouriers.filter((c) => Boolean(c.isOnline)).length;
       const active = nextOrders.filter(
         (o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED',
       ).length;
@@ -290,7 +309,7 @@ export default function TrackerPage() {
         second: '2-digit',
       });
       setMsg(
-        `Tracker diperbarui pukul ${time} (${online} kurir online${lost > 0 ? `, ${lost} terputus` : ''}, ${active} order aktif).`,
+        `Tracker diperbarui pukul ${time}${pingedCount > 0 ? ` • ping GPS terkirim ke ${pingedCount} kurir` : ''} (${online} kurir online, ${active} order aktif).`,
       );
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Gagal me-refresh data tracker');

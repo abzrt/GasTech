@@ -507,6 +507,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  // Mode khusus: Ping GPS On-Demand (Silent Data FCM) saat Admin klik Refresh Tracker — hemat >99% kuota Firestore!
+  if (body.action === 'ping-couriers-gps') {
+    if (caller.role !== 'ADMIN') {
+      return res.status(403).json({ ok: false, error: 'Hanya Admin yang boleh meminta ping GPS kurir.' });
+    }
+    try {
+      const { db } = initFirebase();
+      const onlineSnap = await db
+        .collection('couriers')
+        .where('status', '==', 'ACTIVE')
+        .where('isOnline', '==', true)
+        .get();
+      const tokens = onlineSnap.docs
+        .map((d) => String(d.data()?.fcmToken ?? '').trim())
+        .filter((t) => t.length > 20);
+      if (tokens.length === 0) {
+        return res.status(200).json({ ok: true, pinged: 0 });
+      }
+      const result = await getMessaging().sendEachForMulticast({
+        tokens,
+        android: {
+          priority: 'high',
+        },
+        data: {
+          type: 'gps_ping',
+          requestedAt: String(Date.now()),
+        },
+      });
+      return res.status(200).json({ ok: true, pinged: result.successCount });
+    } catch (err) {
+      return res.status(200).json({
+        ok: false,
+        pinged: 0,
+        error: err instanceof Error ? err.message : 'Gagal kirim ping GPS kurir',
+      });
+    }
+  }
+
   // Mode khusus 0: Chat Relay (Kurir / Admin kirim pesan/foto/lokasi dari APK/Web -> diteruskan via Bot Resmi ke WA Customer)
   if (body.action === 'order-chat' && body.orderId) {
     try {

@@ -24,17 +24,15 @@ export function getCourierPresence(
           : `${Math.floor(ageSec / 3600)} jam lalu`;
 
   if (!c.isOnline) return { state: 'OFFLINE', agoText };
-  if (ageSec <= 120) return { state: 'LIVE', agoText };
-  if (ageSec <= 300) return { state: 'STALE', agoText };
-  return { state: 'LOST', agoText };
+  if (ageSec <= 600) return { state: 'LIVE', agoText };
+  return { state: 'STALE', agoText };
 }
 
 export function isCourierTrulyOnline(
   c: CourierPresenceInput,
-  nowMs: number = Date.now(),
+  _nowMs: number = Date.now(),
 ): boolean {
-  if (!c.isOnline) return false;
-  return getCourierPresence(c, nowMs).state !== 'LOST';
+  return Boolean(c.isOnline);
 }
 
 export interface TrackerCourier {
